@@ -1,0 +1,54 @@
+# Copy this file to:  .github/workflows/bist-daily-20.yml  in your repo
+# Schedule: weekdays 20:03 Istanbul time.
+# GitHub cron is UTC. Istanbul is UTC+3 all year, so 20:03 TRT = 17:03 UTC.
+# 17:03 instead of 17:00 avoids the top-of-hour queue where runs get delayed.
+
+name: BIST Daily Recommendation 20:00
+
+on:
+  schedule:
+    - cron: "3 17 * * 1-5"
+  workflow_dispatch:        # manual "Run workflow" button for testing
+    inputs:
+      force_send:
+        description: "Force send even if already sent / data is not today"
+        type: boolean
+        default: true
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install pandas numpy psycopg2-binary requests
+
+      # OPTIONAL: refresh enrichment tables first (macro / sector / fundamental).
+      # Uncomment if bist_veri_zenginlestirme_v2.py is in the same repo and
+      # reads its DB settings from the same SUPABASE_DB_URL secret.
+      # - name: Refresh enrichment data
+      #   env:
+      #     SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      #     TCMB_EVDS_KEY: ${{ secrets.TCMB_EVDS_KEY }}
+      #   run: python bist_veri_zenginlestirme_v2.py
+
+      - name: Query Supabase and send recommendation list
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
+          CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+          FORCE_SEND: ${{ inputs.force_send && '1' || '0' }}
+          SKIP_IF_NOT_TODAY: "1"
+        run: python bist_daily_sender.py
