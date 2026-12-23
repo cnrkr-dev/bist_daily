@@ -1,16 +1,27 @@
 name: Send Telegram Message
+
 on:
-  workflow_dispatch:  # Manuel test için
-  schedule:
-    - cron: '*/30 * * * *'  # İsteğe bağlı: her 30 dakikada bir
+  workflow_dispatch:   # Sadece manuel tetikleme
 
 jobs:
   send:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check secrets
+        run: |
+          if [ -z "${{ secrets.TELEGRAM_BOT_TOKEN }}" ]; then
+            echo "::error::TELEGRAM_BOT_TOKEN secret tanımlı değil"
+            exit 1
+          fi
+          if [ -z "${{ secrets.TELEGRAM_CHAT_ID }}" ]; then
+            echo "::error::TELEGRAM_CHAT_ID secret tanımlı değil"
+            exit 1
+          fi
+
       - name: Send message
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python send_telegram.py
+        run: python telegram_send.py
