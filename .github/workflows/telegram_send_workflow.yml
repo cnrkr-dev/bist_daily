@@ -1,0 +1,16 @@
+name: Send Telegram Message
+on:
+  workflow_dispatch:  # Manuel test için
+  schedule:
+    - cron: '*/30 * * * *'  # İsteğe bağlı: her 30 dakikada bir
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send message
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python send_telegram.py
