@@ -10,8 +10,8 @@ def get_required_env(key: str) -> str:
         sys.exit(1)
     return value
 
-token = get_required_env("TELEGRAM_BOT_TOKEN")
-chat_id = get_required_env("TELEGRAM_CHAT_ID")
+token = os.environ["TELEGRAM_BOT_TOKEN"].strip()
+chat_id = os.environ["TELEGRAM_CHAT_ID"].strip()
 
 url = f"https://api.telegram.org/bot{token}/sendMessage"
 data = urllib.parse.urlencode({
