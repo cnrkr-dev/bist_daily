@@ -47,6 +47,8 @@ def supabase_request(path: str, method: str = "GET", body=None, params=None):
         sys.exit(1)
 
 
+from datetime import datetime, timedelta
+
 def fetch_raw_data(days: int = 120):
     """bist_daily tablosundan son N günü çek."""
     # En son işlem gününü bul
@@ -60,7 +62,13 @@ def fetch_raw_data(days: int = 120):
     max_date = latest[0]["trade_date"]
     print(f"En son işlem günü: {max_date}")
 
-    # Son N günü çek (REST API limiti genellikle 1000 satır; sayfalama gerekebilir)
+    # max_date'ten N gün öncesini hesapla
+    start_date = (
+        datetime.strptime(max_date, "%Y-%m-%d") - timedelta(days=days)
+    ).strftime("%Y-%m-%d")
+    print(f"Başlangıç tarihi: {start_date}")
+
+    # Son N günü çek (sayfalama ile)
     all_rows = []
     offset = 0
     page_size = 1000
@@ -71,7 +79,7 @@ def fetch_raw_data(days: int = 120):
                 "select": "ticker,trade_date,closing_price,highest_price,lowest_price,"
                           "vwap,total_traded_value,total_traded_volume,"
                           "change_to_previous_closing_pct",
-                "trade_date": f"gte.{(max_date[:8] + str(int(max_date[8:10]) - 0))}",
+                "trade_date": f"gte.{start_date}",
                 "order": "ticker.asc,trade_date.asc",
                 "limit": str(page_size),
                 "offset": str(offset),
@@ -83,7 +91,7 @@ def fetch_raw_data(days: int = 120):
         if len(rows) < page_size:
             break
         offset += page_size
-        if offset > 200000:  # güvenlik sınırı
+        if offset > 200000:
             break
 
     print(f"Toplam {len(all_rows)} satır çekildi.")
