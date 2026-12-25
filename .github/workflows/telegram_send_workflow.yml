@@ -1,7 +1,7 @@
-name: Send Telegram Message
+name: Send Buy Signals to Telegram
 
 on:
-  workflow_dispatch:   # Sadece manuel tetikleme
+  workflow_dispatch:   # Manuel tetikleme
 
 jobs:
   send:
@@ -10,18 +10,36 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Check secrets
+        shell: bash
         run: |
-          if [ -z "${{ secrets.TELEGRAM_BOT_TOKEN }}" ]; then
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::SUPABASE_DB_URL secret tanımlı değil"
+            exit 1
+          fi
+          if [ -z "$RESEND_API_KEY" ]; then
+            echo "::error::RESEND_API_KEY secret tanımlı değil"
+            exit 1
+          fi
+          if [ -z "$TELEGRAM_BOT_TOKEN" ]; then
             echo "::error::TELEGRAM_BOT_TOKEN secret tanımlı değil"
             exit 1
           fi
-          if [ -z "${{ secrets.TELEGRAM_CHAT_ID }}" ]; then
+          if [ -z "$TELEGRAM_CHAT_ID" ]; then
             echo "::error::TELEGRAM_CHAT_ID secret tanımlı değil"
             exit 1
           fi
-
-      - name: Send message
+          echo "Tüm secret'lar tanımlı."
         env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python telegram_send.py
+
+      - name: Send buy signals
+        shell: bash
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python send_signals_telegram.py
