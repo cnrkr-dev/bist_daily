@@ -48,14 +48,34 @@ def supabase_request(path: str, method: str = "GET", body=None, params=None):
         print(f"[HATA] Yanıt: {body_text}")
         sys.exit(1)
 
+def fetch_latest_date():
+    """bist_daily_scores tablosundaki en son trade_date'i bul."""
+    result = supabase_request(
+        "bist_daily_scores",
+        method="GET",
+        params={
+            "select": "trade_date",
+            "order": "trade_date.desc",
+            "limit": "1",
+        },
+    )
+    if not result:
+        print("[HATA] bist_daily_scores tablosunda veri yok.")
+        sys.exit(1)
+    return result[0]["trade_date"]
 
 def fetch_candidates(limit: int = 10):
+    """En son işlem gününe ait en yüksek puanlı N hisseyi çek."""
+    latest_date = fetch_latest_date()
+    print(f"En son skor tarihi: {latest_date}")
+    
     """bist_daily_scores tablosundan en iyi N kaydı çek."""
     return supabase_request(
         "bist_daily_scores",
         method="GET",
         params={
             "select": "*",
+            "trade_date": f"eq.{latest_date}",
             "order": "buy_score_20d_avg.desc",
             "limit": str(limit),
         },
