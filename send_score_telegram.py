@@ -165,8 +165,6 @@ def send_telegram(text: str):
 
 
 def main():
-    print("Skor tablosu yenileniyor...")
-    
 
     print("Adaylar çekiliyor...")
     rows = fetch_candidates(limit=10)
