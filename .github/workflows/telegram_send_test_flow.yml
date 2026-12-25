@@ -18,15 +18,10 @@ jobs:
           if [ -z "${{ secrets.TELEGRAM_CHAT_ID }}" ]; then
             echo "::error::TELEGRAM_CHAT_ID secret tanımlı değil"
             exit 1
-          fi
-          if [ -z "${{ secrets.SUPABASE_DB_URL }}" ]; then
-            echo "::error::SUPABASE_DB_URL secret tanımlı değil"
-            exit 1
-          fi          
+          fi      
 
       - name: Send message
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
         run: python telegram_send.py
