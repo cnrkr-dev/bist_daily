@@ -11,8 +11,8 @@ jobs:
 
       - name: Check secrets
         run: |
-          if [ -z "${{ secrets.SUPABASE_DB_URL }}" ]; then
-            echo "::error::SUPABASE_DB_URL secret tanımlı değil"
+          if [ -z "${{ secrets.SUPABASE_URL }}" ]; then
+            echo "::error::SUPABASE_URL secret tanımlı değil"
             exit 1
           fi          
           if [ -z "${{ secrets.TELEGRAM_BOT_TOKEN }}" ]; then
@@ -26,8 +26,8 @@ jobs:
 
       - name: Send buy signals
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
-          SUPABASE_KEY: ${{ secrets.RESEND_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python send_score_telegram.py
