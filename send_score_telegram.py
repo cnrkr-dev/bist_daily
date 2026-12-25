@@ -49,16 +49,6 @@ def supabase_request(path: str, method: str = "GET", body=None, params=None):
         sys.exit(1)
 
 
-def refresh_scores():
-    """refresh_bist_daily_scores() fonksiyonunu RPC ile çağır."""
-    result = supabase_request(
-        "rpc/refresh_bist_daily_scores",
-        method="POST",
-        body={},
-    )
-    print(f"Fonksiyon çalıştı, etkilenen satır: {result}")
-
-
 def fetch_candidates(limit: int = 10):
     """bist_daily_scores tablosundan en iyi N kaydı çek."""
     return supabase_request(
