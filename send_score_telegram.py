@@ -177,7 +177,7 @@ def send_telegram(text: str):
 def main():
 
     print("Adaylar çekiliyor...")
-    rows = fetch_candidates(limit=20)
+    rows = fetch_candidates(limit=15)
     print(f"{len(rows)} kayıt alındı.")
 
     message = build_message(rows)
