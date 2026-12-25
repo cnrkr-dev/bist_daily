@@ -1,4 +1,4 @@
-name: Send Cores to Telegram
+name: Send Scores to Telegram
 
 on:
   workflow_dispatch:   # Manuel tetikleme
