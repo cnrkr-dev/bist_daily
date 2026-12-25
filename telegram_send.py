@@ -12,11 +12,12 @@ def get_required_env(key: str) -> str:
 
 token = os.environ["TELEGRAM_BOT_TOKEN"].strip()
 chat_id = os.environ["TELEGRAM_CHAT_ID"].strip()
+supabase_url = os.environ["SUPABASE_DB_URL"].strip()
 
 url = f"https://api.telegram.org/bot{token}/sendMessage"
 data = urllib.parse.urlencode({
     "chat_id": chat_id,
-    "text": "Hello from GitHub Actions! Ben Caner Bot." + chat_id
+    "text": "Hello from GitHub Actions! Ben Caner Bot." + supabase_url
 }).encode()
 
 req = urllib.request.Request(url, data=data)
