@@ -14,7 +14,7 @@ def get_required_env(key: str) -> str:
     return value.strip()
 
 
-SUPABASE_URL = get_required_env("SUPABASE_DB_URL").rstrip("/")
+SUPABASE_URL = get_required_env("SUPABASE_URL").rstrip("/")
 SUPABASE_KEY = get_required_env("RESEND_API_KEY")
 TELEGRAM_TOKEN = get_required_env("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = get_required_env("TELEGRAM_CHAT_ID")
