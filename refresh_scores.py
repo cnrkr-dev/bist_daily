@@ -33,7 +33,7 @@ def supabase_request(path: str, method: str = "GET", body=None, params=None):
             "Authorization": f"Bearer {SUPABASE_KEY}",
             "Accept": "application/json",
             "Content-Type": "application/json",
-            "Prefer": "resolution=merge-duplicates,return=minimal",
+            "Prefer": "resolution=merge-duplicates,return=representation",
         },
     )
     try:
@@ -348,20 +348,34 @@ def compute_indicators(rows):
 
 
 def upsert_scores(rows):
-    """Sonuçları bist_daily_scores tablosuna yaz (upsert)."""
+    """Sonuçları bist_daily_scores tablosuna yaz (upsert) ve yanıtı doğrula."""
     if not rows:
         print("Yazılacak satır yok.")
         return
-    # Batch halinde yaz (REST API limiti için)
+
     batch_size = 500
+    total_written = 0
+
     for i in range(0, len(rows), batch_size):
         batch = rows[i:i + batch_size]
-        supabase_request(
+        result = supabase_request(
             "bist_daily_scores",
             method="POST",
             body=batch,
         )
-        print(f"  {i + len(batch)} / {len(rows)} satır yazıldı.")
+
+        # Yanıt gövdesini kontrol et
+        if result is None:
+            print(f"  [UYARI] Batch {i // batch_size + 1}: yanıt gövdesi boş (return=minimal olabilir)")
+        else:
+            written = len(result) if isinstance(result, list) else 1
+            total_written += written
+            print(f"  Batch {i // batch_size + 1}: {written} satır yazıldı.")
+            # İlk satırı örnek olarak yazdır
+            if isinstance(result, list) and result:
+                print(f"    Örnek: {result[0]}")
+
+    print(f"Toplam yazılan satır: {total_written}")
 
 
 def main():
