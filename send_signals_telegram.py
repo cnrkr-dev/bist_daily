@@ -37,8 +37,19 @@ def fetch_candidates(limit: int = 10):
             "Accept": "application/json",
         },
     )
-    with urllib.request.urlopen(req) as resp:
-        return json.loads(resp.read().decode())
+    try:
+        with urllib.request.urlopen(req) as resp:
+            return json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        # Gerçek hata gövdesini yazdır (401/403/42501 ayrımı için kritik)
+        body = e.read().decode(errors="replace")
+        print(f"[HATA] Supabase HTTP {e.code}: {e.reason}")
+        print(f"[HATA] Yanıt gövdesi: {body}")
+        print(f"[HATA] İstek URL: {full_url}")
+        sys.exit(1)
+    except urllib.error.URLError as e:
+        print(f"[HATA] Bağlantı hatası: {e.reason}")
+        sys.exit(1)
 
 
 def fmt(value, digits=2):
