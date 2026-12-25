@@ -64,7 +64,7 @@ def fetch_latest_date():
         sys.exit(1)
     return result[0]["trade_date"]
 
-def fetch_candidates(limit: int = 10):
+def fetch_candidates(limit: int = 20):
     """En son işlem gününe ait en yüksek puanlı N hisseyi çek."""
     latest_date = fetch_latest_date()
     print(f"En son skor tarihi: {latest_date}")
