@@ -22,7 +22,7 @@ TELEGRAM_CHAT_ID = get_required_env("TELEGRAM_CHAT_ID")
 
 def fetch_candidates(limit: int = 10):
     """v_daily_buy_candidates görünümünden ilk N kaydı çek."""
-    url = f"{SUPABASE_URL}/rest/v1/v_daily_buy_candidates"
+    url = f"{SUPABASE_URL}/rest/v1/v_daily_buy_candidates_v3"
     params = {
         "select": "*",
         "order": "buy_score_20d_avg.desc",
