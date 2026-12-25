@@ -4,6 +4,7 @@ import json
 import urllib.request
 import urllib.parse
 import urllib.error
+import time
 
 
 def get_required_env(key: str) -> str:
