@@ -41,8 +41,14 @@ def send_email(subject, html):
             "Content-Type": "application/json",
         },
     )
-    with urllib.request.urlopen(req) as resp:
-        print("Email sent:", resp.read().decode())
+    try:
+        with urllib.request.urlopen(req) as resp:
+            print("Email sent:", resp.read().decode())
+    except urllib.error.HTTPError as e:
+        body = e.read().decode(errors="replace")
+        print(f"[HATA] Resend HTTP {e.code}: {e.reason}")
+        print(f"[HATA] Yanıt gövdesi: {body}")
+        sys.exit(1)
 
 def main():
     latest = supabase_get("bist_daily_scores?select=trade_date&order=trade_date.desc&limit=1")
