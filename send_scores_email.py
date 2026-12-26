@@ -6,6 +6,7 @@ import urllib.parse
 import urllib.error
 from datetime import datetime, timezone
 
+
 def get_env(key):
     v = os.getenv(key)
     if not v:
@@ -13,10 +14,12 @@ def get_env(key):
         sys.exit(1)
     return v.strip()
 
+
 SUPABASE_URL = get_env("SUPABASE_URL").rstrip("/")
 SUPABASE_KEY = get_env("SUPABASE_SERVICE_KEY")
 RESEND_KEY = get_env("RESEND_API_KEY")
 EMAIL_TO = get_env("EMAIL_TO")
+
 
 def supabase_get(path):
     url = f"{SUPABASE_URL}/rest/v1/{path}"
@@ -27,6 +30,7 @@ def supabase_get(path):
     with urllib.request.urlopen(req) as resp:
         return json.loads(resp.read().decode())
 
+
 def fmt(v, digits=2):
     if v is None:
         return "-"
@@ -34,6 +38,7 @@ def fmt(v, digits=2):
         return f"{float(v):.{digits}f}"
     except (TypeError, ValueError):
         return str(v)
+
 
 SIGNAL_COLORS = {
     "GÜÇLÜ ALIM SİNYALİ": "#16a34a",
@@ -48,6 +53,20 @@ SIGNAL_EMOJI = {
     "NÖTR": "⚪",
     "ZAYIF": "🔴",
 }
+
+
+def change_html(change):
+    """Günlük değişim yüzdesini renkli HTML olarak formatla."""
+    if change is None:
+        return "<span style='color:#6b7280;'>-</span>"
+    try:
+        v = float(change)
+    except (TypeError, ValueError):
+        return "<span style='color:#6b7280;'>-</span>"
+    color = "#16a34a" if v > 0 else ("#dc2626" if v < 0 else "#6b7280")
+    sign = "+" if v > 0 else ""
+    return f"<span style='color:{color};font-weight:bold;'>{sign}{v:.2f}%</span>"
+
 
 def build_html(date, rows, summary, prev_date=None, changes=None):
     # Özet kartları
@@ -76,6 +95,7 @@ def build_html(date, rows, summary, prev_date=None, changes=None):
           <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; text-align: center; color: #6b7280;">{i}</td>
           <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; font-weight: bold; font-size: 14px;">{r.get('ticker', '-')}</td>
           <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; text-align: right;">{fmt(r.get('closing_price'))}</td>
+          <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; text-align: right;">{change_html(r.get('change_to_previous_closing_pct'))}</td>
           <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; text-align: right; font-weight: bold;">{fmt(r.get('buy_score_20d_avg'), 1)}</td>
           <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; text-align: right;">{fmt(r.get('buy_score_5d_avg'), 1)}</td>
           <td style="padding: 8px; border-bottom: 1px solid #e5e7eb; text-align: right;">{fmt(r.get('rsi_14'), 1)}</td>
@@ -94,7 +114,10 @@ def build_html(date, rows, summary, prev_date=None, changes=None):
             warnings.append("⚠️ Aşırı alım")
         if r.get("trend_warning"):
             warnings.append("⚠️ Yatay piyasa")
-        warn_html = f"<div style='font-size:12px;color:#b45309;margin-top:4px;'>{' | '.join(warnings)}</div>" if warnings else ""
+        warn_html = (
+            f"<div style='font-size:12px;color:#b45309;margin-top:4px;'>{' | '.join(warnings)}</div>"
+            if warnings else ""
+        )
 
         details_html += f"""
         <div style="background: #f9fafb; border-left: 4px solid {color}; padding: 10px; margin: 6px 0; border-radius: 4px;">
@@ -103,7 +126,7 @@ def build_html(date, rows, summary, prev_date=None, changes=None):
             <span style="float: right; color: #374151;">Puan: {fmt(r.get('buy_score_20d_avg'), 1)}</span>
           </div>
           <div style="font-size: 12px; color: #374151; line-height: 1.5;">
-            RSI: <b>{fmt(r.get('rsi_14'), 1)}</b> · ADX: <b>{fmt(r.get('adx_14'), 1)}</b> · MACD: <b>{fmt(r.get('macd_hist'), 3)}</b> · Hacim: <b>{fmt(r.get('volume_ratio'))}x</b><br>
+            Değişim: {change_html(r.get('change_to_previous_closing_pct'))} · RSI: <b>{fmt(r.get('rsi_14'), 1)}</b> · ADX: <b>{fmt(r.get('adx_14'), 1)}</b> · MACD: <b>{fmt(r.get('macd_hist'), 3)}</b> · Hacim: <b>{fmt(r.get('volume_ratio'))}x</b><br>
             EMA20: <b>{fmt(r.get('ema20'))}</b> · EMA50: <b>{fmt(r.get('ema50'))}</b> · Momentum: <b>{fmt(r.get('momentum_5d_pct'))}%</b><br>
             Destek: <b>{fmt(r.get('destek_1'))}</b> / <b>{fmt(r.get('destek_2'))}</b> · Direnç: <b>{fmt(r.get('direnc_1'))}</b> / <b>{fmt(r.get('direnc_2'))}</b>
           </div>
@@ -126,18 +149,24 @@ def build_html(date, rows, summary, prev_date=None, changes=None):
                 changes_html += f"<li><b>{d['ticker']}</b>: {d['from']} → {d['to']} (Puan: {fmt(d['score'], 1)})</li>"
             changes_html += "</ul>"
 
-    # Puan dağılımı (histogram benzeri)
+    # Puan dağılımı
     score_buckets = {"80+": 0, "70-79": 0, "60-69": 0, "50-59": 0, "40-49": 0, "<40": 0}
     for r in rows:
         s = r.get("buy_score_20d_avg")
         if s is None:
             continue
-        if s >= 80: score_buckets["80+"] += 1
-        elif s >= 70: score_buckets["70-79"] += 1
-        elif s >= 60: score_buckets["60-69"] += 1
-        elif s >= 50: score_buckets["50-59"] += 1
-        elif s >= 40: score_buckets["40-49"] += 1
-        else: score_buckets["<40"] += 1
+        if s >= 80:
+            score_buckets["80+"] += 1
+        elif s >= 70:
+            score_buckets["70-79"] += 1
+        elif s >= 60:
+            score_buckets["60-69"] += 1
+        elif s >= 50:
+            score_buckets["50-59"] += 1
+        elif s >= 40:
+            score_buckets["40-49"] += 1
+        else:
+            score_buckets["<40"] += 1
 
     max_bucket = max(score_buckets.values()) or 1
     hist_html = ""
@@ -182,6 +211,7 @@ def build_html(date, rows, summary, prev_date=None, changes=None):
               <th style="padding: 8px; text-align: center; border-bottom: 2px solid #d1d5db;">#</th>
               <th style="padding: 8px; text-align: left; border-bottom: 2px solid #d1d5db;">Hisse</th>
               <th style="padding: 8px; text-align: right; border-bottom: 2px solid #d1d5db;">Kapanış</th>
+              <th style="padding: 8px; text-align: right; border-bottom: 2px solid #d1d5db;">Değişim</th>
               <th style="padding: 8px; text-align: right; border-bottom: 2px solid #d1d5db;">20g</th>
               <th style="padding: 8px; text-align: right; border-bottom: 2px solid #d1d5db;">5g</th>
               <th style="padding: 8px; text-align: right; border-bottom: 2px solid #d1d5db;">RSI</th>
@@ -212,6 +242,7 @@ def build_html(date, rows, summary, prev_date=None, changes=None):
     """
     return html
 
+
 def send_email(subject, html):
     payload = json.dumps({
         "from": "BIST Bot <onboarding@resend.dev>",
@@ -237,6 +268,7 @@ def send_email(subject, html):
         print(f"[HATA] Yanıt gövdesi: {body}")
         sys.exit(1)
 
+
 def detect_changes(prev_rows, curr_rows):
     prev_map = {r["ticker"]: r for r in prev_rows}
     rank = {"ZAYIF": 0, "NÖTR": 1, "ALIM SİNYALİ": 2, "GÜÇLÜ ALIM SİNYALİ": 3}
@@ -249,12 +281,23 @@ def detect_changes(prev_rows, curr_rows):
         if pr is None or cr is None:
             continue
         if cr > pr:
-            upgrades.append({"ticker": curr["ticker"], "from": prev["signal_label"], "to": curr["signal_label"], "score": curr.get("buy_score_20d_avg")})
+            upgrades.append({
+                "ticker": curr["ticker"],
+                "from": prev["signal_label"],
+                "to": curr["signal_label"],
+                "score": curr.get("buy_score_20d_avg"),
+            })
         elif cr < pr:
-            downgrades.append({"ticker": curr["ticker"], "from": prev["signal_label"], "to": curr["signal_label"], "score": curr.get("buy_score_20d_avg")})
+            downgrades.append({
+                "ticker": curr["ticker"],
+                "from": prev["signal_label"],
+                "to": curr["signal_label"],
+                "score": curr.get("buy_score_20d_avg"),
+            })
     upgrades.sort(key=lambda x: x.get("score") or 0, reverse=True)
     downgrades.sort(key=lambda x: x.get("score") or 0, reverse=True)
     return {"upgrades": upgrades, "downgrades": downgrades}
+
 
 def main():
     latest = supabase_get("bist_daily_scores?select=trade_date&order=trade_date.desc&limit=1")
@@ -274,7 +317,6 @@ def main():
         if label:
             summary[label] = summary.get(label, 0) + 1
 
-    # Önceki gün sinyal değişimi
     prev_date = None
     changes = None
     prev_date_rows = supabase_get(
@@ -292,6 +334,7 @@ def main():
 
     html = build_html(date, rows, summary, prev_date, changes)
     send_email(f"📊 BIST Günlük Özet — {date}", html)
+
 
 if __name__ == "__main__":
     main()
