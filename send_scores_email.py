@@ -39,6 +39,7 @@ def send_email(subject, html):
         headers={
             "Authorization": f"Bearer {RESEND_KEY}",
             "Content-Type": "application/json",
+            "User-Agent": "bist-bot/1.0",
         },
     )
     try:
