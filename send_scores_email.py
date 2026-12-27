@@ -56,7 +56,6 @@ SIGNAL_EMOJI = {
 
 
 def change_html(change):
-    """Günlük değişim yüzdesini renkli HTML olarak formatla."""
     if change is None:
         return "<span style='color:#6b7280;'>-</span>"
     try:
@@ -68,7 +67,87 @@ def change_html(change):
     return f"<span style='color:{color};font-weight:bold;'>{sign}{v:.2f}%</span>"
 
 
-def build_html(date, rows, summary, prev_date=None, changes=None):
+def detect_rebound_candidates(rows):
+    """
+    Aşırı düşen ve tepki verme potansiyeli olan hisseleri tespit et.
+    rows: bist_daily_scores tablosundan gelen tüm satırlar (select=*)
+    """
+    candidates = []
+    for r in rows:
+        score = 0
+        reasons = []
+
+        momentum = r.get("momentum_5d_pct")
+        rsi = r.get("rsi_14")
+        close_pos = r.get("close_position_in_range")
+        volume = r.get("volume_ratio")
+        closing = r.get("closing_price")
+        destek1 = r.get("destek_1")
+        change = r.get("change_to_previous_closing_pct")
+
+        # 1) Aşırı düşüş: son 5 günde %10+ düşüş
+        if momentum is not None and momentum < -10:
+            score += 3
+            reasons.append(f"5g düşüş: {momentum:.1f}%")
+        elif momentum is not None and momentum < -5:
+            score += 1
+            reasons.append(f"5g düşüş: {momentum:.1f}%")
+
+        # 2) RSI aşırı satım
+        if rsi is not None and rsi < 30:
+            score += 3
+            reasons.append(f"RSI aşırı satım: {rsi:.1f}")
+        elif rsi is not None and rsi < 40:
+            score += 1
+            reasons.append(f"RSI düşük: {rsi:.1f}")
+
+        # 3) Destek seviyesine yakınlık
+        if closing and destek1 and destek1 > 0:
+            dist = (closing - destek1) / closing
+            if 0 <= dist <= 0.03:
+                score += 2
+                reasons.append(f"Destek yakın: {destek1:.2f}")
+            elif 0 <= dist <= 0.06:
+                score += 1
+                reasons.append(f"Destek yakın: {destek1:.2f}")
+
+        # 4) Düşüş sırasında hacim artışı (panik satışı)
+        if volume is not None and volume > 1.2:
+            score += 2
+            reasons.append(f"Hacim: {volume:.2f}x")
+
+        # 5) Toparlanma sinyali: kapanış gün içi düşüğün üzerinde
+        if close_pos is not None and close_pos > 0.5:
+            score += 2
+            reasons.append(f"Kapanış güçlü: %{close_pos*100:.0f}")
+        elif close_pos is not None and close_pos > 0.3:
+            score += 1
+
+        # 6) Günlük değişim pozitif (dönüş başlangıcı)
+        if change is not None and change > 0:
+            score += 1
+            reasons.append(f"Günlük: +{change:.1f}%")
+
+        if score >= 5:
+            candidates.append({
+                "ticker": r.get("ticker"),
+                "score": score,
+                "reasons": reasons,
+                "closing": closing,
+                "rsi": rsi,
+                "momentum": momentum,
+                "volume": volume,
+                "destek1": destek1,
+                "direnc1": r.get("direnc_1"),
+                "change": change,
+                "close_pos": close_pos,
+            })
+
+    candidates.sort(key=lambda x: x["score"], reverse=True)
+    return candidates[:10]
+
+
+def build_html(date, rows, summary, prev_date=None, changes=None, rebounds=None):
     # Özet kartları
     cards = ""
     for label in ["GÜÇLÜ ALIM SİNYALİ", "ALIM SİNYALİ", "NÖTR", "ZAYIF"]:
@@ -134,7 +213,7 @@ def build_html(date, rows, summary, prev_date=None, changes=None):
         </div>
         """
 
-    # Sinyal değişimi bölümü
+    # Sinyal değişimleri
     changes_html = ""
     if changes and (changes.get("upgrades") or changes.get("downgrades")):
         changes_html = "<h2 style='font-size:16px;color:#1f2937;margin:24px 0 10px;'>🔄 Sinyal Değişimleri</h2>"
@@ -148,6 +227,45 @@ def build_html(date, rows, summary, prev_date=None, changes=None):
             for d in changes["downgrades"][:10]:
                 changes_html += f"<li><b>{d['ticker']}</b>: {d['from']} → {d['to']} (Puan: {fmt(d['score'], 1)})</li>"
             changes_html += "</ul>"
+
+    # Aşırı düşen tepki adayları
+    rebound_html = ""
+    if rebounds:
+        rebound_html = """
+        <h2 style="font-size:16px;color:#1f2937;margin:24px 0 10px;">🔄 Aşırı Düşen Tepki Adayları</h2>
+        <div style="background:#fef2f2;border-left:4px solid #dc2626;padding:10px;border-radius:4px;font-size:12px;color:#991b1b;margin-bottom:10px;">
+          Bu hisseler aşırı düşmüş ve teknik olarak tepki verme potansiyeli taşıyor olabilir. Yüksek risk içerir.
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:13px;">
+          <thead>
+            <tr style="background:#f3f4f6;">
+              <th style="padding:8px;text-align:center;border-bottom:2px solid #d1d5db;">#</th>
+              <th style="padding:8px;text-align:left;border-bottom:2px solid #d1d5db;">Hisse</th>
+              <th style="padding:8px;text-align:right;border-bottom:2px solid #d1d5db;">Kapanış</th>
+              <th style="padding:8px;text-align:right;border-bottom:2px solid #d1d5db;">RSI</th>
+              <th style="padding:8px;text-align:right;border-bottom:2px solid #d1d5db;">5g Mom.</th>
+              <th style="padding:8px;text-align:right;border-bottom:2px solid #d1d5db;">Puan</th>
+              <th style="padding:8px;text-align:left;border-bottom:2px solid #d1d5db;">Nedenler</th>
+            </tr>
+          </thead>
+          <tbody>
+        """
+        for i, c in enumerate(rebounds, 1):
+            rebound_html += f"""
+            <tr>
+              <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:center;">{i}</td>
+              <td style="padding:8px;border-bottom:1px solid #e5e7eb;font-weight:bold;">{c['ticker']}</td>
+              <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;">{fmt(c['closing'])}</td>
+              <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;color:#dc2626;font-weight:bold;">{fmt(c['rsi'], 1)}</td>
+              <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;color:#dc2626;">{fmt(c['momentum'])}%</td>
+              <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;font-weight:bold;">{c['score']}</td>
+              <td style="padding:8px;border-bottom:1px solid #e5e7eb;font-size:12px;color:#4b5563;">{', '.join(c['reasons'])}</td>
+            </tr>
+            """
+        rebound_html += """
+          </tbody>
+        </table>
+        """
 
     # Puan dağılımı
     score_buckets = {"80+": 0, "70-79": 0, "60-69": 0, "50-59": 0, "40-49": 0, "<40": 0}
@@ -224,13 +342,15 @@ def build_html(date, rows, summary, prev_date=None, changes=None):
           </tbody>
         </table>
 
+        {rebound_html}
+
         {changes_html}
 
         <h2 style="font-size: 16px; color: #1f2937; margin: 24px 0 10px;">🔍 Teknik Detaylar (30 Hisse)</h2>
         {details_html}
 
         <div style="margin-top: 24px; padding: 12px; background: #fef3c7; border-left: 4px solid #f59e0b; border-radius: 4px; font-size: 12px; color: #92400e;">
-          ⚠️ Bu rapor otomatik oluşturulmuştur, yatırım tavsiyesi değildir.
+          ⚠️ Bu rapor otomatik oluşturulmuştur, yatırım tavsiyesi değildir. "Aşırı Düşen Tepki Adayları" bölümü yüksek risk içerir.
         </div>
 
         <div style="margin-top: 16px; font-size: 11px; color: #9ca3af; text-align: center;">
@@ -306,17 +426,25 @@ def main():
         sys.exit(1)
     date = latest[0]["trade_date"]
 
+    # En iyi 30 hisse (tam sütunlar)
     rows = supabase_get(
         f"bist_daily_scores?trade_date=eq.{date}&select=*&order=buy_score_20d_avg.desc&limit=30"
     )
 
-    all_rows = supabase_get(f"bist_daily_scores?trade_date=eq.{date}&select=signal_label")
+    # Aşırı düşen adaylar için tüm hisselerin tam verisi
+    all_full = supabase_get(
+        f"bist_daily_scores?trade_date=eq.{date}&select=*"
+    )
+    rebounds = detect_rebound_candidates(all_full)
+
+    # Sinyal dağılımı
     summary = {}
-    for r in all_rows:
+    for r in all_full:
         label = r.get("signal_label")
         if label:
             summary[label] = summary.get(label, 0) + 1
 
+    # Sinyal değişimi
     prev_date = None
     changes = None
     prev_date_rows = supabase_get(
@@ -332,7 +460,7 @@ def main():
         )
         changes = detect_changes(prev_all, curr_all)
 
-    html = build_html(date, rows, summary, prev_date, changes)
+    html = build_html(date, rows, summary, prev_date, changes, rebounds)
     send_email(f"📊 BIST Günlük Özet — {date}", html)
 
 
