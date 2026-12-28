@@ -1,4 +1,4 @@
-name: Send Scores Gemini Email
+name: Send Scores Gemini Mail
 
 on:
   workflow_dispatch:
