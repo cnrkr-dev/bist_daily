@@ -61,7 +61,7 @@ jobs:
           if [ "$INPUT_DRY_RUN" = "true" ]; then
             args+=(--dry-run)
           fi
-          python bist_daily_analysis.py "${args[@]}"
+          python refresh_scores_meta.py "${args[@]}"
 
       - name: Upload signals CSV
         if: always()
