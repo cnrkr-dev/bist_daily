@@ -42,4 +42,4 @@ jobs:
           TARGET_DATE: ${{ inputs.trade_date }}
           BIST100_ONLY: ${{ inputs.bist100_only }}
           MIN_TRADED_VALUE: ${{ inputs.min_traded_value }}
-        run: python calculate_scores.py
+        run: python refresh_scores_gemini.py
