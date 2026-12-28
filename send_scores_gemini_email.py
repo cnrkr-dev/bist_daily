@@ -59,7 +59,7 @@ def fetch_scores_for_date(supabase: Client, trade_date: str) -> list[dict[str, A
 
     while True:
         res = (
-            supabase.table("bist_daily_scores")
+            supabase.table("bist_daily_scores_gemini")
             .select("*")
             .eq("trade_date", trade_date)
             .order("total_score", desc=True)
