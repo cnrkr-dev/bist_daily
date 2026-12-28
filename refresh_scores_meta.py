@@ -5,12 +5,12 @@ BIST daily technical analysis and recommendation scoring.
 Reads public.bist_daily through the Supabase REST API, calculates technical
 indicators, VWAP based institutional accumulation proxies, volume profile
 POC, weekly alignment and oversold bounce scores, then upserts one row per
-ticker into public.bist_daily_signal.
+ticker into public.bist_daily_scores_meta.
 
 The target table must already exist. Create it once by running
 bist_daily_signal_create.sql in the Supabase SQL Editor. No database
 view is used: latest recommendations are read directly from
-public.bist_daily_signal by fetch_latest_recommendations().
+public.bist_daily_scores_meta by fetch_latest_recommendations().
 
 Required environment variables:
     SUPABASE_URL          Supabase project URL, https://PROJECT_REF.supabase.co
@@ -56,6 +56,8 @@ TOP_TREND_COUNT = 15
 TOP_OVERSOLD_COUNT = 5
 MIN_TREND_SCORE_FOR_RECOMMENDATION = 62.0
 MIN_OVERSOLD_SCORE_FOR_RECOMMENDATION = 68.0
+
+TARGET_TABLE = "bist_daily_scores_meta"
 
 SOURCE_COLUMNS = [
     "trade_date",
@@ -875,8 +877,106 @@ def fetch_data(client, requested_date: date | None, lookback_days: int):
     return target, pd.DataFrame(rows)
 
 
-def clean_value(value):
+
+# Column types in public.bist_daily_scores_meta. Values are converted to these
+# types before upsert, because pandas often turns integer columns such as
+# rank_in_group into floats (1.0), which Postgres rejects for integer
+# columns with error 22P02.
+SIGNAL_INTEGER_COLUMNS = {
+    "rank_overall",
+    "rank_in_group",
+    "rank_institutional",
+    "rank_oversold",
+    "history_sessions",
+    "close_above_vwap_days_10",
+}
+SIGNAL_BOOLEAN_COLUMNS = {
+    "is_recommended",
+    "is_liquid",
+    "weekly_aligned",
+    "is_breakout",
+    "is_oversold_bounce_trigger",
+}
+SIGNAL_TEXT_COLUMNS = {
+    "ticker",
+    "instrument_series_code",
+    "signal_type",
+    "recommendation_group",
+    "reasons",
+    "risk_flags",
+}
+SIGNAL_NUMERIC_COLUMNS = (
+    set(SIGNAL_COLUMNS)
+    - SIGNAL_INTEGER_COLUMNS
+    - SIGNAL_BOOLEAN_COLUMNS
+    - SIGNAL_TEXT_COLUMNS
+    - {"trade_date"}
+)
+
+
+def _is_missing(value) -> bool:
     if value is None:
+        return True
+    try:
+        return bool(pd.isna(value))
+    except (TypeError, ValueError):
+        return False
+
+
+def _to_float(value) -> float:
+    if isinstance(value, (np.bool_, bool)):
+        return float(value)
+    if isinstance(value, str):
+        text = value.strip().replace(" ", "")
+        if "," in text and "." in text:
+            text = text.replace(".", "").replace(",", ".")
+        elif "," in text:
+            text = text.replace(",", ".")
+        value = text
+    return float(value)
+
+
+def clean_value(value, column: str | None = None):
+    """
+    Convert a value to the type of its signal table column.
+
+    Integer columns receive real integers, so 1.0 becomes 1 instead of
+    causing a 22P02 error. A numeric value that cannot be converted at
+    all is accepted as zero. Missing values stay None.
+    """
+    if column in SIGNAL_INTEGER_COLUMNS:
+        if _is_missing(value) or value == "":
+            return None
+        try:
+            number = _to_float(value)
+        except (TypeError, ValueError):
+            return 0
+        if math.isnan(number) or math.isinf(number):
+            return 0
+        return int(round(number))
+
+    if column in SIGNAL_NUMERIC_COLUMNS:
+        if _is_missing(value) or value == "":
+            return None
+        try:
+            number = _to_float(value)
+        except (TypeError, ValueError):
+            return 0.0
+        return None if math.isnan(number) or math.isinf(number) else number
+
+    if column in SIGNAL_BOOLEAN_COLUMNS:
+        if _is_missing(value) or value == "":
+            return False if column == "is_recommended" else None
+        if isinstance(value, str):
+            text = value.strip().lower()
+            if text in ("true", "t", "1", "yes", "evet"):
+                return True
+            return False
+        return bool(value)
+
+    if column == "trade_date" and isinstance(value, pd.Timestamp):
+        return value.date().isoformat()
+    if _is_missing(value):
         return None
     if isinstance(value, (np.bool_, bool)):
         return bool(value)
@@ -884,9 +984,31 @@ def clean_value(value):
         return int(value)
     if isinstance(value, (np.floating, float)):
         return None if math.isnan(float(value)) or math.isinf(float(value)) else float(value)
-    if pd.isna(value):
-        return None
     return value
+
+
+def _is_numeric_syntax_error(exc: Exception) -> bool:
+    code = str(getattr(exc, "code", "") or "")
+    message = str(exc).lower()
+    return code == "22P02" or "22p02" in message or "invalid input syntax" in message
+
+
+def _zero_numeric_values(record: dict) -> dict:
+    zeroed = dict(record)
+    for column in SIGNAL_INTEGER_COLUMNS:
+        if zeroed.get(column) is not None:
+            zeroed[column] = 0
+    for column in SIGNAL_NUMERIC_COLUMNS:
+        if zeroed.get(column) is not None:
+            zeroed[column] = 0.0
+    return zeroed
+
+
+def _upsert_signal_rows(client, rows: list[dict]) -> None:
+    client.table(TARGET_TABLE).upsert(
+        rows,
+        on_conflict="trade_date,ticker",
+    ).execute()
 
 
 def write_signals(client, signals: pd.DataFrame) -> None:
@@ -895,7 +1017,7 @@ def write_signals(client, signals: pd.DataFrame) -> None:
     for _, row in signals.iterrows():
         record = {}
         for column in SIGNAL_COLUMNS:
-            value = clean_value(row[column])
+            value = clean_value(row[column], column)
             if isinstance(value, date):
                 value = value.isoformat()
             record[column] = value
@@ -904,19 +1026,38 @@ def write_signals(client, signals: pd.DataFrame) -> None:
 
     try:
         for start in range(0, len(rows), 500):
-            client.table("bist_daily_scores_meta").upsert(
-                rows[start:start + 500],
-                on_conflict="trade_date,ticker",
-            ).execute()
+            batch = rows[start:start + 500]
+            try:
+                _upsert_signal_rows(client, batch)
+            except Exception as exc:
+                if not _is_numeric_syntax_error(exc):
+                    raise
+                # A numeric value still does not fit its column. Retry row
+                # by row so only the failing rows are affected, and accept
+                # their numeric values as zero.
+                print("Uyarı: 22P02 sayısal değer hatası alındı, satırlar tek tek deneniyor.")
+                for record in batch:
+                    try:
+                        _upsert_signal_rows(client, [record])
+                    except Exception as row_exc:
+                        if not _is_numeric_syntax_error(row_exc):
+                            raise
+                        print(
+                            f"Uyarı: {record.get('ticker')} satırında sayısal "
+                            "alanlar sıfırlanarak tekrar yazılıyor."
+                        )
+                        _upsert_signal_rows(client, [_zero_numeric_values(record)])
     except Exception as exc:
         message = str(exc).lower()
-        if "bist_daily_scores_meta" in message and (
+        if TARGET_TABLE in message and (
             "does not exist" in message
             or "could not find" in message
             or "pgrst205" in message
         ):
             raise RuntimeError(
-                "public.bist_daily_scores_meta table does not exist or is not "
+                f"public.{TARGET_TABLE} table does not exist or is not "
+                "visible to the Supabase API. Run bist_daily_signal_create.sql "
+                "in Supabase SQL Editor first."
             ) from exc
         raise
 
@@ -930,11 +1071,11 @@ def fetch_latest_recommendations(client, requested_date: date | None = None) -> 
     requested_date is given, the latest signal date on or before that
     date is used.
     """
-    latest_date = _latest_trade_date(client, "bist_daily_scores_meta", requested_date)
+    latest_date = _latest_trade_date(client, TARGET_TABLE, requested_date)
     if latest_date is None:
         return pd.DataFrame(columns=SIGNAL_COLUMNS)
     response = (
-        client.table("bist_daily_scores_meta")
+        client.table(TARGET_TABLE)
         .select(",".join(SIGNAL_COLUMNS))
         .eq("trade_date", latest_date.date().isoformat())
         .eq("is_recommended", True)
@@ -983,7 +1124,7 @@ def main() -> int:
         if args.show_latest:
             latest = fetch_latest_recommendations(client, requested_date)
             if latest.empty:
-                print("No stored recommendation found in public.bist_daily_scores_meta.")
+                print(f"No stored recommendation found in public.{TARGET_TABLE}.")
                 return 1
             print(f"Latest recommendation date: {latest['trade_date'].iloc[0]}")
             print_section(
@@ -1042,7 +1183,7 @@ def main() -> int:
             print("\nDry run: Supabase write skipped.")
         else:
             write_signals(client, signals)
-            print(f"\nWritten to public.bist_daily_scores_meta: {len(signals):,} rows")
+            print(f"\nWritten to public.{TARGET_TABLE}: {len(signals):,} rows")
             latest = fetch_latest_recommendations(client, target_date.date())
             print(f"Recommendations read back from table: {len(latest)} rows")
     return 0
