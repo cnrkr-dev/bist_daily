@@ -1,4 +1,4 @@
-name: Calculate BIST Daily Scores
+name: Refresh Scores Gemini
 
 on:
   workflow_dispatch:
