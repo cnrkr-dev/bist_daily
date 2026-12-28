@@ -1,0 +1,42 @@
+name: Send Scores Gemini Email
+
+on:
+  workflow_dispatch:
+    inputs:
+      trade_date:
+        description: "Rapor tarihi (YYYY-MM-DD, boş bırakılırsa en son skor tarihi kullanılır)"
+        required: false
+        default: ""
+        type: string
+      top_n:
+        description: "Her tabloda gösterilecek maksimum hisse sayısı"
+        required: false
+        default: "10"
+        type: string
+
+jobs:
+  send-email:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Send recommendations email via Resend
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ secrets.EMAIL_FROM }}
+          EMAIL_TO: ${{ secrets.EMAIL_TO }}
+          TARGET_DATE: ${{ inputs.trade_date }}
+          EMAIL_TOP_N: ${{ inputs.top_n }}
+        run: python send_scores_gemini_email.py
