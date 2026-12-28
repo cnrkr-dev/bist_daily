@@ -6,7 +6,7 @@ data from Supabase (`public.bist_daily`), computes:
   1. Institutional Buying Score (VWAP, closing auction, ticket size, block/midpoint, short squeeze)
   2. Technical Indicator Score (EMA20/50, MACD, RSI14, MFI14, Bollinger Bands, RVOL)
   3. Oversold Rebound Score (oversold RSI/BB/drawdown + intraday VWAP/wick reversal confirmation)
-and upserts the daily results into `public.bist_daily_scores`.
+and upserts the daily results into `public.bist_daily_scores_gemini`.
 """
 
 from __future__ import annotations
@@ -594,7 +594,7 @@ def upsert_scores(supabase: Client, records: list[dict[str, Any]], batch_size: i
     total_written = 0
     for i in range(0, len(records), batch_size):
         batch = records[i : i + batch_size]
-        supabase.table("bist_daily_scores").upsert(
+        supabase.table("bist_daily_scores_gemini").upsert(
             batch, on_conflict="trade_date,instrument_series_code"
         ).execute()
         total_written += len(batch)
@@ -658,7 +658,7 @@ def main() -> int:
         return 0
 
     written = upsert_scores(supabase, records)
-    print(f"[SUCCESS] Upserted {written} rows into public.bist_daily_scores for {target_date}.")
+    print(f"[SUCCESS] Upserted {written} rows into public.bist_daily_scores_gemini for {target_date}.")
     return 0
 
 
