@@ -1,0 +1,45 @@
+name: Calculate BIST Daily Scores
+
+on:
+  workflow_dispatch:
+    inputs:
+      trade_date:
+        description: "Analiz tarihi (YYYY-MM-DD, boş bırakılırsa en son tarih kullanılır)"
+        required: false
+        default: ""
+        type: string
+      bist100_only:
+        description: "Sadece BIST 100 hisselerini analiz et"
+        required: false
+        default: false
+        type: boolean
+      min_traded_value:
+        description: "Minimum günlük işlem hacmi (TL)"
+        required: false
+        default: "5000000"
+        type: string
+
+jobs:
+  calculate-scores:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run BIST daily score calculation
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          TARGET_DATE: ${{ inputs.trade_date }}
+          BIST100_ONLY: ${{ inputs.bist100_only }}
+          MIN_TRADED_VALUE: ${{ inputs.min_traded_value }}
+        run: python calculate_scores.py
