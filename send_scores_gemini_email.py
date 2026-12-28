@@ -250,7 +250,7 @@ def build_html_email(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Send BIST daily stock recommendations via Resend.")
     parser.add_argument("--date", default=os.environ.get("TARGET_DATE") or None, help="YYYY-MM-DD")
-    parser.add_argument("--top-n", type=int, default=int(os.environ.get("EMAIL_TOP_N", "10")))
+    parser.add_argument("--top-n", type=int, default=int(os.environ.get("EMAIL_TOP_N", "30")))
     parser.add_argument("--dry-run", action="store_true", help="Build HTML without sending email.")
     args = parser.parse_args()
 
