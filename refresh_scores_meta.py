@@ -1112,7 +1112,6 @@ def parse_args():
         "--show-latest", action="store_true",
         help="Only print stored latest recommendations, without analysis or writing",
     )
-    parser.add_argument("--output-csv", help="CSV output path. Default: bist_signals_YYYY-MM-DD.csv")
     return parser.parse_args()
 
 
@@ -1145,9 +1144,7 @@ def main() -> int:
             print("No ticker could be scored. Check history length and target date.")
             return 1
 
-        output_csv = args.output_csv or f"bist_signals_{target_date.date()}.csv"
-        signals.to_csv(output_csv, index=False)
-        print(f"Scored tickers: {len(signals):,} | CSV: {output_csv}")
+        print(f"Scored tickers: {len(signals):,}")
 
         trend = signals[signals["recommendation_group"] == "TREND"].sort_values("rank_in_group")
         oversold = signals[signals["recommendation_group"] == "OVERSOLD_BOUNCE"].sort_values("rank_in_group")
@@ -1186,6 +1183,7 @@ def main() -> int:
             print(f"\nWritten to public.{TARGET_TABLE}: {len(signals):,} rows")
             latest = fetch_latest_recommendations(client, target_date.date())
             print(f"Recommendations read back from table: {len(latest)} rows")
+        print("\nTamamlandı.")
     return 0
 
 
