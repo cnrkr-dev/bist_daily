@@ -161,7 +161,7 @@ def grouped_rows(rows: list[dict]) -> list[tuple[str, list[dict]]]:
 
 def build_subject(target_date: date, rows: list[dict]) -> str:
     return (
-        f"BIST günlük öneriler | {target_date:%d.%m.%Y} | "
+        f"BIST günlük öneriler Meta| {target_date:%d.%m.%Y} | "
         f"{len(rows)} hisse"
     )
 
