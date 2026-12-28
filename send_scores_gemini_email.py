@@ -59,7 +59,7 @@ def fetch_scores_for_date(supabase: Client, trade_date: str) -> list[dict[str, A
 
     while True:
         res = (
-            supabase.table("bist_daily_scores_gemini")
+            supabase.table("bist_daily_scores")
             .select("*")
             .eq("trade_date", trade_date)
             .order("total_score", desc=True)
@@ -111,7 +111,7 @@ def fmt_badge(rec: str) -> str:
 def render_table_rows(rows: list[dict[str, Any]], score_key: str) -> str:
     if not rows:
         return (
-            '<tr><td colspan="8" style="padding:14px;text-align:center;color:#6b7280;">'
+            '<tr><td colspan="9" style="padding:14px;text-align:center;color:#6b7280;">'
             "Bu kriterde bugün için öne çıkan hisse bulunamadı.</td></tr>"
         )
 
@@ -125,6 +125,16 @@ def render_table_rows(rows: list[dict[str, Any]], score_key: str) -> str:
         )
         signals_list = r.get("signals") or []
         signals_text = html.escape(", ".join(signals_list[:3])) if signals_list else "-"
+        s1 = fmt_num(r.get("support_1"), 2)
+        s2 = fmt_num(r.get("support_2"), 2)
+        r1 = fmt_num(r.get("resistance_1"), 2)
+        r2 = fmt_num(r.get("resistance_2"), 2)
+        sr_cell = (
+            f'<div style="font-size:11px;line-height:1.4;white-space:nowrap;">'
+            f'<span style="color:#15803d;font-weight:600;">D: {s1} / {s2}</span><br>'
+            f'<span style="color:#b91c1c;font-weight:600;">R: {r1} / {r2}</span>'
+            f"</div>"
+        )
 
         html_rows.append(
             f"""
@@ -136,6 +146,7 @@ def render_table_rows(rows: list[dict[str, Any]], score_key: str) -> str:
               <td style="padding:10px 8px;text-align:right;">{fmt_signed_pct(r.get("change_pct"))}</td>
               <td style="padding:10px 8px;text-align:right;">{fmt_signed_pct(r.get("close_vs_vwap_pct"))}</td>
               <td style="padding:10px 8px;text-align:right;">{fmt_num(r.get("rsi_14"), 1)}</td>
+              <td style="padding:10px 8px;">{sr_cell}</td>
               <td style="padding:10px 8px;font-size:12px;color:#4b5563;">{signals_text}</td>
             </tr>
             """
@@ -186,6 +197,7 @@ def build_html_email(
                 <th style="padding:10px 8px;text-align:right;">Günlük</th>
                 <th style="padding:10px 8px;text-align:right;">VWAP Fark</th>
                 <th style="padding:10px 8px;text-align:right;">RSI(14)</th>
+                <th style="padding:10px 8px;text-align:left;">Destek / Direnç</th>
                 <th style="padding:10px 8px;text-align:left;">Öne Çıkan Sinyaller</th>
               </tr>
             </thead>
@@ -250,7 +262,7 @@ def build_html_email(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Send BIST daily stock recommendations via Resend.")
     parser.add_argument("--date", default=os.environ.get("TARGET_DATE") or None, help="YYYY-MM-DD")
-    parser.add_argument("--top-n", type=int, default=int(os.environ.get("EMAIL_TOP_N", "30")))
+    parser.add_argument("--top-n", type=int, default=int(os.environ.get("EMAIL_TOP_N", "10")))
     parser.add_argument("--dry-run", action="store_true", help="Build HTML without sending email.")
     args = parser.parse_args()
 
