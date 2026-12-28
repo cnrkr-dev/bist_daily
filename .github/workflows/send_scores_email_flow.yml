@@ -1,4 +1,4 @@
-name: Send Scores Email
+name: Send Scores Deep Mail
 
 on:
   workflow_dispatch:   # cron-job.org tarafından tetiklenir
