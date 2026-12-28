@@ -18,6 +18,29 @@ def get_required_env(key: str) -> str:
 SUPABASE_URL = get_required_env("SUPABASE_URL").rstrip("/")
 SUPABASE_KEY = get_required_env("SUPABASE_SERVICE_KEY")
 
+def cleanup_old_scores(keep_days: int = 30):
+    """Son N günden eski skorları sil."""
+    latest = supabase_request(
+        "bist_daily_scores",
+        params={"select": "trade_date", "order": "trade_date.desc", "limit": "1"},
+    )
+    if not latest:
+        print("Temizlik: tabloda veri yok.")
+        return
+
+    max_date = latest[0]["trade_date"]
+    cutoff = (
+        datetime.strptime(max_date, "%Y-%m-%d") - timedelta(days=keep_days)
+    ).strftime("%Y-%m-%d")
+
+    print(f"Temizlik: {cutoff} öncesi skorlar siliniyor...")
+    result = supabase_request(
+        "bist_daily_scores",
+        method="DELETE",
+        params={"trade_date": f"lt.{cutoff}"},
+    )
+    print(f"Temizlik tamamlandı. (Kesim tarihi: {cutoff})")
+
 
 def supabase_request(path: str, method: str = "GET", body=None, params=None):
     url = f"{SUPABASE_URL}/rest/v1/{path}"
@@ -413,6 +436,10 @@ def main():
 
     print("Tabloya yazılıyor...")
     upsert_scores(scores)
+
+    print("Eski skorlar temizleniyor...")
+    cleanup_old_scores(keep_days=30)
+    
     print("Tamamlandı.")
 
 
