@@ -1,4 +1,4 @@
-name: Send Scores Meta
+name: Refresh Scores Meta
 
 "on":
   workflow_dispatch:
