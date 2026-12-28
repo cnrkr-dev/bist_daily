@@ -904,21 +904,19 @@ def write_signals(client, signals: pd.DataFrame) -> None:
 
     try:
         for start in range(0, len(rows), 500):
-            client.table("bist_daily_signal").upsert(
+            client.table("bist_daily_scores_meta").upsert(
                 rows[start:start + 500],
                 on_conflict="trade_date,ticker",
             ).execute()
     except Exception as exc:
         message = str(exc).lower()
-        if "bist_daily_signal" in message and (
+        if "bist_daily_scores_meta" in message and (
             "does not exist" in message
             or "could not find" in message
             or "pgrst205" in message
         ):
             raise RuntimeError(
-                "public.bist_daily_signal table does not exist or is not "
-                "visible to the Supabase API. Run bist_daily_signal_create.sql "
-                "in Supabase SQL Editor first."
+                "public.bist_daily_scores_meta table does not exist or is not "
             ) from exc
         raise
 
@@ -932,11 +930,11 @@ def fetch_latest_recommendations(client, requested_date: date | None = None) -> 
     requested_date is given, the latest signal date on or before that
     date is used.
     """
-    latest_date = _latest_trade_date(client, "bist_daily_signal", requested_date)
+    latest_date = _latest_trade_date(client, "bist_daily_scores_meta", requested_date)
     if latest_date is None:
         return pd.DataFrame(columns=SIGNAL_COLUMNS)
     response = (
-        client.table("bist_daily_signal")
+        client.table("bist_daily_scores_meta")
         .select(",".join(SIGNAL_COLUMNS))
         .eq("trade_date", latest_date.date().isoformat())
         .eq("is_recommended", True)
@@ -985,7 +983,7 @@ def main() -> int:
         if args.show_latest:
             latest = fetch_latest_recommendations(client, requested_date)
             if latest.empty:
-                print("No stored recommendation found in public.bist_daily_signal.")
+                print("No stored recommendation found in public.bist_daily_scores_meta.")
                 return 1
             print(f"Latest recommendation date: {latest['trade_date'].iloc[0]}")
             print_section(
@@ -1044,7 +1042,7 @@ def main() -> int:
             print("\nDry run: Supabase write skipped.")
         else:
             write_signals(client, signals)
-            print(f"\nWritten to public.bist_daily_signal: {len(signals):,} rows")
+            print(f"\nWritten to public.bist_daily_scores_meta: {len(signals):,} rows")
             latest = fetch_latest_recommendations(client, target_date.date())
             print(f"Recommendations read back from table: {len(latest)} rows")
     return 0
