@@ -1,4 +1,4 @@
-name: BIST Daily Analysis
+name: Send Scores Meta
 
 "on":
   workflow_dispatch:
