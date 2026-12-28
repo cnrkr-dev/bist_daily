@@ -45,6 +45,7 @@ SIGNAL_COLORS = {
     "ALIM SİNYALİ": "#ca8a04",
     "NÖTR": "#6b7280",
     "ZAYIF": "#dc2626",
+    "AŞIRI ALIM": "#f97316",
 }
 
 SIGNAL_EMOJI = {
@@ -52,6 +53,7 @@ SIGNAL_EMOJI = {
     "ALIM SİNYALİ": "🟡",
     "NÖTR": "⚪",
     "ZAYIF": "🔴",
+    "AŞIRI ALIM": "🟠",
 }
 
 
@@ -150,7 +152,7 @@ def detect_rebound_candidates(rows):
 def build_html(date, rows, summary, prev_date=None, changes=None, rebounds=None):
     # Özet kartları
     cards = ""
-    for label in ["GÜÇLÜ ALIM SİNYALİ", "ALIM SİNYALİ", "NÖTR", "ZAYIF"]:
+    for label in ["GÜÇLÜ ALIM SİNYALİ", "ALIM SİNYALİ", "AŞIRI ALIM", "NÖTR", "ZAYIF"]:
         count = summary.get(label, 0)
         color = SIGNAL_COLORS[label]
         cards += f"""
@@ -193,6 +195,8 @@ def build_html(date, rows, summary, prev_date=None, changes=None, rebounds=None)
             warnings.append("⚠️ Aşırı alım")
         if r.get("trend_warning"):
             warnings.append("⚠️ Yatay piyasa")
+        if r.get("divergence_warning"):
+            warnings.append(f"⚠️ {r['divergence_warning']}")  
         warn_html = (
             f"<div style='font-size:12px;color:#b45309;margin-top:4px;'>{' | '.join(warnings)}</div>"
             if warnings else ""
