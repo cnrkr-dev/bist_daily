@@ -285,7 +285,7 @@ def main() -> int:
         {
             "from": email_from,
             "to": recipients,
-            "subject": f"BIST Günlük Hisse Analizi & Alım Önerileri ({trade_date})",
+            "subject": f"BIST Günlük Öneriler Gemini ({trade_date})",
             "html": html_body,
         }
     )
