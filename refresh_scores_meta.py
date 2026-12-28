@@ -5,7 +5,8 @@ BIST daily technical analysis and recommendation scoring.
 Reads public.bist_daily through the Supabase REST API, calculates technical
 indicators, VWAP based institutional accumulation proxies, volume profile
 POC, weekly alignment and oversold bounce scores, then upserts one row per
-ticker into public.bist_daily_scores_meta.
+ticker into public.bist_daily_scores_meta. After writing, rows older
+than the last 30 calendar days are deleted from the target table.
 
 The target table must already exist. Create it once by running
 bist_daily_signal_create.sql in the Supabase SQL Editor. No database
@@ -33,7 +34,7 @@ import os
 import re
 import sys
 from contextlib import contextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
@@ -58,6 +59,7 @@ MIN_TREND_SCORE_FOR_RECOMMENDATION = 62.0
 MIN_OVERSOLD_SCORE_FOR_RECOMMENDATION = 68.0
 
 TARGET_TABLE = "bist_daily_scores_meta"
+RETENTION_DAYS = 30  # Keep only the last 30 calendar days in TARGET_TABLE.
 
 SOURCE_COLUMNS = [
     "trade_date",
@@ -1062,6 +1064,46 @@ def write_signals(client, signals: pd.DataFrame) -> None:
         raise
 
 
+def cleanup_old_scores(
+    client,
+    target_date: date,
+    retention_days: int = RETENTION_DAYS,
+) -> int:
+    """
+    Delete score rows older than the last retention_days calendar days.
+
+    target_date itself is included in the retained window. For example,
+    with target_date=2026-12-28 and retention_days=30, rows before
+    2026-11-29 are deleted and 2026-11-29 to 2026-12-28 are kept.
+    Returns the number of deleted rows.
+    """
+    if retention_days <= 0:
+        return 0
+    if isinstance(target_date, pd.Timestamp):
+        target_date = target_date.date()
+    elif isinstance(target_date, datetime):
+        target_date = target_date.date()
+
+    cutoff_date = target_date - timedelta(days=retention_days - 1)
+    count_response = (
+        client.table(TARGET_TABLE)
+        .select("ticker", count="exact")
+        .lt("trade_date", cutoff_date.isoformat())
+        .limit(1)
+        .execute()
+    )
+    delete_response = (
+        client.table(TARGET_TABLE)
+        .delete()
+        .lt("trade_date", cutoff_date.isoformat())
+        .execute()
+    )
+    deleted_count = count_response.count
+    if deleted_count is None:
+        deleted_count = len(delete_response.data or [])
+    return int(deleted_count)
+
+
 def fetch_latest_recommendations(client, requested_date: date | None = None) -> pd.DataFrame:
     """
     Return stored recommendations for the latest signal date.
@@ -1177,10 +1219,15 @@ def main() -> int:
         )
 
         if args.dry_run:
-            print("\nDry run: Supabase write skipped.")
+            print("\nDry run: Supabase write and retention cleanup skipped.")
         else:
             write_signals(client, signals)
             print(f"\nWritten to public.{TARGET_TABLE}: {len(signals):,} rows")
+            deleted_count = cleanup_old_scores(client, target_date.date())
+            print(
+                f"Eski kayıt temizliği: son {RETENTION_DAYS} günden eski "
+                f"{deleted_count:,} satır silindi."
+            )
             latest = fetch_latest_recommendations(client, target_date.date())
             print(f"Recommendations read back from table: {len(latest)} rows")
         print("\nTamamlandı.")
