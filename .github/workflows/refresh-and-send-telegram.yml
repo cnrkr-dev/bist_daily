@@ -1,4 +1,4 @@
-name: Refresh Scores and Send Telegram
+name: Refresh Scores
 
 on:
   workflow_dispatch:   # Manuel tetikleme
