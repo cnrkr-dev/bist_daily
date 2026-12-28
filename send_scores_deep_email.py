@@ -465,7 +465,7 @@ def main():
         changes = detect_changes(prev_all, curr_all)
 
     html = build_html(date, rows, summary, prev_date, changes, rebounds)
-    send_email(f"📊 BIST Günlük Özet — {date}", html)
+    send_email(f"📊 BIST Günlük Öneriler Deep — {date}", html)
 
 
 if __name__ == "__main__":
