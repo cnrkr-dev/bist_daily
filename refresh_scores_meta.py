@@ -2,7 +2,7 @@
 """
 BIST daily technical analysis and recommendation scoring.
 
-Reads public.bist_daily from Supabase Postgres, calculates technical
+Reads public.bist_daily through the Supabase REST API, calculates technical
 indicators, VWAP based institutional accumulation proxies, volume profile
 POC, weekly alignment and oversold bounce scores, then upserts one row per
 ticker into public.bist_daily_signal.
@@ -12,8 +12,9 @@ bist_daily_signal_create.sql in the Supabase SQL Editor. No database
 view is used: latest recommendations are read directly from
 public.bist_daily_signal by fetch_latest_recommendations().
 
-Required environment variable:
-    SUPABASE_DB_URL   Supabase transaction pooler connection string
+Required environment variables:
+    SUPABASE_URL          Supabase project URL, https://PROJECT_REF.supabase.co
+    SUPABASE_SERVICE_KEY  Supabase service role or secret key
 
 Examples:
     python bist_daily_analysis.py
@@ -31,17 +32,16 @@ import math
 import os
 import re
 import sys
-from datetime import date
+from contextlib import contextmanager
+from datetime import date, datetime, timezone
 
 import numpy as np
 import pandas as pd
 
 try:
-    import psycopg2
-    from psycopg2.extras import execute_values
-except ImportError:  # Allows importing indicator functions without the driver.
-    psycopg2 = None
-    execute_values = None
+    from supabase import create_client
+except ImportError:  # Allows importing indicator functions without the client.
+    create_client = None
 
 
 # ---------------------------------------------------------------------------
@@ -816,39 +816,63 @@ def build_signals(data: pd.DataFrame, target_date: pd.Timestamp,
 # ---------------------------------------------------------------------------
 
 
+
+@contextmanager
 def connect():
-    if psycopg2 is None:
-        raise RuntimeError("psycopg2 is not installed. Run: pip install psycopg2-binary")
-    db_url = os.getenv("SUPABASE_DB_URL") or os.getenv("DATABASE_URL")
-    if not db_url:
-        raise RuntimeError("SUPABASE_DB_URL environment variable is missing.")
-    sslmode = "require" if "supabase" in db_url.lower() else "prefer"
-    return psycopg2.connect(db_url, connect_timeout=20, sslmode=sslmode)
+    """Yield a Supabase REST client from SUPABASE_URL and SUPABASE_SERVICE_KEY."""
+    if create_client is None:
+        raise RuntimeError("supabase is not installed. Run: pip install supabase")
+    url = os.getenv("SUPABASE_URL")
+    service_key = os.getenv("SUPABASE_SERVICE_KEY")
+    if not url or not service_key:
+        raise RuntimeError(
+            "SUPABASE_URL and SUPABASE_SERVICE_KEY environment variables are missing."
+        )
+    if not url.startswith(("https://", "http://")):
+        raise RuntimeError(
+            "SUPABASE_URL must be the project URL, for example "
+            "https://PROJECT_REF.supabase.co"
+        )
+    yield create_client(url, service_key)
 
 
-def fetch_data(conn, requested_date: date | None, lookback_days: int):
-    with conn.cursor() as cursor:
-        if requested_date:
-            cursor.execute(
-                "SELECT MAX(trade_date) FROM public.bist_daily WHERE trade_date <= %s",
-                (requested_date,),
-            )
-        else:
-            cursor.execute("SELECT MAX(trade_date) FROM public.bist_daily")
-        target = cursor.fetchone()[0]
+def _latest_trade_date(client, table_name: str, requested_date: date | None):
+    query = client.table(table_name).select("trade_date")
+    if requested_date is not None:
+        query = query.lte("trade_date", requested_date.isoformat())
+    response = query.order("trade_date", desc=True).limit(1).execute()
+    if not response.data:
+        return None
+    return pd.Timestamp(response.data[0]["trade_date"])
+
+
+def fetch_data(client, requested_date: date | None, lookback_days: int):
+    target = _latest_trade_date(client, "bist_daily", requested_date)
     if target is None:
         raise RuntimeError("No data found in public.bist_daily for the requested date.")
 
-    columns_sql = ", ".join(SOURCE_COLUMNS)
-    query = f"""
-        SELECT {columns_sql}
-        FROM public.bist_daily
-        WHERE trade_date <= %s
-          AND trade_date >= %s::date - (%s || ' days')::interval
-        ORDER BY trade_date, ticker
-    """
-    data = pd.read_sql_query(query, conn, params=(target, target, str(lookback_days)))
-    return pd.Timestamp(target), data
+    start_date = target - pd.Timedelta(days=lookback_days)
+    columns = ",".join(SOURCE_COLUMNS)
+    rows = []
+    page_size = 1000  # PostgREST returns at most 1000 rows per request by default.
+    offset = 0
+    while True:
+        response = (
+            client.table("bist_daily")
+            .select(columns)
+            .gte("trade_date", start_date.date().isoformat())
+            .lte("trade_date", target.date().isoformat())
+            .order("trade_date")
+            .order("instrument_series_code")
+            .range(offset, offset + page_size - 1)
+            .execute()
+        )
+        batch = response.data or []
+        rows.extend(batch)
+        if len(batch) < page_size:
+            break
+        offset += page_size
+    return target, pd.DataFrame(rows)
 
 
 def clean_value(value):
@@ -865,61 +889,62 @@ def clean_value(value):
     return value
 
 
-def write_signals(conn, signals: pd.DataFrame) -> None:
-    rows = [
-        tuple(clean_value(row[column]) for column in SIGNAL_COLUMNS)
-        for _, row in signals.iterrows()
-    ]
-    columns_sql = ", ".join(SIGNAL_COLUMNS)
-    updates_sql = ", ".join(
-        f"{column} = EXCLUDED.{column}"
-        for column in SIGNAL_COLUMNS
-        if column not in ("trade_date", "ticker")
-    )
-    query = f"""
-        INSERT INTO public.bist_daily_signal ({columns_sql})
-        VALUES %s
-        ON CONFLICT (trade_date, ticker) DO UPDATE SET
-            {updates_sql},
-            updated_at = now()
-    """
+def write_signals(client, signals: pd.DataFrame) -> None:
+    updated_at = datetime.now(timezone.utc).isoformat()
+    rows = []
+    for _, row in signals.iterrows():
+        record = {}
+        for column in SIGNAL_COLUMNS:
+            value = clean_value(row[column])
+            if isinstance(value, date):
+                value = value.isoformat()
+            record[column] = value
+        record["updated_at"] = updated_at
+        rows.append(record)
+
     try:
-        with conn.cursor() as cursor:
-            execute_values(cursor, query, rows, page_size=500)
+        for start in range(0, len(rows), 500):
+            client.table("bist_daily_signal").upsert(
+                rows[start:start + 500],
+                on_conflict="trade_date,ticker",
+            ).execute()
     except Exception as exc:
-        conn.rollback()
-        if psycopg2 is not None and isinstance(exc, psycopg2.errors.UndefinedTable):
+        message = str(exc).lower()
+        if "bist_daily_signal" in message and (
+            "does not exist" in message
+            or "could not find" in message
+            or "pgrst205" in message
+        ):
             raise RuntimeError(
-                "public.bist_daily_signal table does not exist. "
-                "Run bist_daily_signal_create.sql in Supabase SQL Editor first."
+                "public.bist_daily_signal table does not exist or is not "
+                "visible to the Supabase API. Run bist_daily_signal_create.sql "
+                "in Supabase SQL Editor first."
             ) from exc
         raise
-    conn.commit()
 
 
-def fetch_latest_recommendations(conn, requested_date: date | None = None) -> pd.DataFrame:
+def fetch_latest_recommendations(client, requested_date: date | None = None) -> pd.DataFrame:
     """
     Return stored recommendations for the latest signal date.
 
-    This replaces any database view: the latest date is found with
-    MAX(trade_date) and rows are filtered and ordered in this query.
-    If requested_date is given, the latest signal date on or before
-    that date is used.
+    This replaces any database view: the latest date is found from the
+    table and rows are filtered and ordered in this query. If
+    requested_date is given, the latest signal date on or before that
+    date is used.
     """
-    columns_sql = ", ".join(SIGNAL_COLUMNS)
-    query = f"""
-        WITH latest AS (
-            SELECT MAX(trade_date) AS trade_date
-            FROM public.bist_daily_signal
-            WHERE %s::date IS NULL OR trade_date <= %s::date
-        )
-        SELECT {columns_sql}
-        FROM public.bist_daily_signal
-        WHERE trade_date = (SELECT trade_date FROM latest)
-          AND is_recommended
-        ORDER BY recommendation_group, rank_in_group
-    """
-    return pd.read_sql_query(query, conn, params=(requested_date, requested_date))
+    latest_date = _latest_trade_date(client, "bist_daily_signal", requested_date)
+    if latest_date is None:
+        return pd.DataFrame(columns=SIGNAL_COLUMNS)
+    response = (
+        client.table("bist_daily_signal")
+        .select(",".join(SIGNAL_COLUMNS))
+        .eq("trade_date", latest_date.date().isoformat())
+        .eq("is_recommended", True)
+        .order("recommendation_group")
+        .order("rank_in_group")
+        .execute()
+    )
+    return pd.DataFrame(response.data or [], columns=SIGNAL_COLUMNS)
 
 
 # ---------------------------------------------------------------------------
@@ -956,9 +981,9 @@ def main() -> int:
     args = parse_args()
     requested_date = date.fromisoformat(args.date) if args.date else None
 
-    with connect() as conn:
+    with connect() as client:
         if args.show_latest:
-            latest = fetch_latest_recommendations(conn, requested_date)
+            latest = fetch_latest_recommendations(client, requested_date)
             if latest.empty:
                 print("No stored recommendation found in public.bist_daily_signal.")
                 return 1
@@ -972,7 +997,7 @@ def main() -> int:
             )
             return 0
 
-        target_date, raw_data = fetch_data(conn, requested_date, args.lookback_days)
+        target_date, raw_data = fetch_data(client, requested_date, args.lookback_days)
         print(f"Analysis date: {target_date.date()} | Raw rows: {len(raw_data):,}")
         data = prepare_data(raw_data)
         print(f"Clean rows: {len(data):,} | Tickers: {data['ticker'].nunique():,}")
@@ -1018,9 +1043,9 @@ def main() -> int:
         if args.dry_run:
             print("\nDry run: Supabase write skipped.")
         else:
-            write_signals(conn, signals)
+            write_signals(client, signals)
             print(f"\nWritten to public.bist_daily_signal: {len(signals):,} rows")
-            latest = fetch_latest_recommendations(conn, target_date.date())
+            latest = fetch_latest_recommendations(client, target_date.date())
             print(f"Recommendations read back from table: {len(latest)} rows")
     return 0
 
