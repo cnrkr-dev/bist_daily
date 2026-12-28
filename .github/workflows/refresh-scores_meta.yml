@@ -1,0 +1,72 @@
+name: Refresh Scores Meta
+
+"on":
+  workflow_dispatch:
+    inputs:
+      trade_date:
+        description: "Analysis date (YYYY-MM-DD). Leave empty to use current date (Europe/Istanbul)"
+        required: false
+        type: string
+      top_n:
+        description: "Number of trend recommendations"
+        required: true
+        default: "15"
+        type: string
+      dry_run:
+        description: "Only calculate and export CSV, do not write to Supabase"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bist-daily-analysis
+  cancel-in-progress: false
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pandas numpy psycopg2-binary
+
+      - name: Run BIST daily analysis
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_URL }}
+          INPUT_TRADE_DATE: ${{ inputs.trade_date }}
+          INPUT_TOP_N: ${{ inputs.top_n }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          TRADE_DATE="$INPUT_TRADE_DATE"
+          if [ -z "$TRADE_DATE" ]; then
+            TRADE_DATE="$(TZ=Europe/Istanbul date +%F)"
+          fi
+          echo "Requested date: $TRADE_DATE"
+          args=(--date "$TRADE_DATE" --top "$INPUT_TOP_N")
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          python refresh_scores_meta.py "${args[@]}"
+
+      - name: Upload signals CSV
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bist-signals-${{ github.run_number }}
+          path: bist_signals_*.csv
+          if-no-files-found: ignore
+          retention-days: 14
