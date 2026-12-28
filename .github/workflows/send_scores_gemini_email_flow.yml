@@ -11,7 +11,7 @@ on:
       top_n:
         description: "Her tabloda gösterilecek maksimum hisse sayısı"
         required: false
-        default: "10"
+        default: "30"
         type: string
 
 jobs:
