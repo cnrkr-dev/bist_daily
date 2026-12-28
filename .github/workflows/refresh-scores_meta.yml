@@ -13,7 +13,7 @@ name: Refresh Scores Meta
         default: "15"
         type: string
       dry_run:
-        description: "Only calculate and export CSV, do not write to Supabase"
+        description: "Only calculate, do not write to Supabase"
         required: true
         default: false
         type: boolean
@@ -62,12 +62,3 @@ jobs:
             args+=(--dry-run)
           fi
           python refresh_scores_meta.py "${args[@]}"
-
-      - name: Upload signals CSV
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: bist-signals-${{ github.run_number }}
-          path: bist_signals_*.csv
-          if-no-files-found: ignore
-          retention-days: 14
