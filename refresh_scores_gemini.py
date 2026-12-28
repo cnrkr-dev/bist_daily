@@ -312,7 +312,46 @@ def score_stock(
         else 0.0
     )
     high_20d = highs.tail(20).max()
+    low_20d = lows.tail(20).min()
+    high_60d = highs.tail(60).max()
+    low_60d = lows.tail(60).min()
     drawdown_20d_pct = ((close - high_20d) / high_20d) * 100.0 if high_20d > 0 else 0.0
+
+    # Support & Resistance levels (combining Pivot Points, EMAs, Bollinger, and 20d/60d swings)
+    pivot = (high_p + low_p + close) / 3.0
+    pivot_r1 = 2.0 * pivot - low_p
+    pivot_s1 = 2.0 * pivot - high_p
+    pivot_r2 = pivot + (high_p - low_p)
+    pivot_s2 = pivot - (high_p - low_p)
+
+    support_candidates = sorted(
+        {
+            float(v)
+            for v in (pivot_s1, pivot_s2, ema20, ema50, bb_lower, low_20d, low_60d)
+            if pd.notna(v) and 0 < float(v) < close
+        },
+        reverse=True,
+    )
+    support_1 = support_candidates[0] if len(support_candidates) >= 1 else max(0.01, pivot_s1)
+    support_2 = (
+        support_candidates[1]
+        if len(support_candidates) >= 2
+        else max(0.01, min(pivot_s2, support_1 * 0.97))
+    )
+
+    resistance_candidates = sorted(
+        {
+            float(v)
+            for v in (pivot_r1, pivot_r2, bb_upper, high_20d, high_60d)
+            if pd.notna(v) and float(v) > close
+        }
+    )
+    resistance_1 = resistance_candidates[0] if len(resistance_candidates) >= 1 else pivot_r1
+    resistance_2 = (
+        resistance_candidates[1]
+        if len(resistance_candidates) >= 2
+        else max(pivot_r2, resistance_1 * 1.03)
+    )
 
     # ---------------------------------------------------------
     # 1. INSTITUTIONAL BUYING SCORE (VWAP & Flow, 0 - 100)
@@ -586,6 +625,10 @@ def score_stock(
         "dist_ema20_pct": safe_float(dist_ema20_pct, 2),
         "return_5d_pct": safe_float(return_5d_pct, 2),
         "drawdown_20d_pct": safe_float(drawdown_20d_pct, 2),
+        "support_1": safe_float(support_1, 2),
+        "support_2": safe_float(support_2, 2),
+        "resistance_1": safe_float(resistance_1, 2),
+        "resistance_2": safe_float(resistance_2, 2),
         "updated_at": datetime.utcnow().isoformat() + "Z",
     }
 
