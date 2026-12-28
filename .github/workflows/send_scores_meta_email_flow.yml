@@ -58,4 +58,4 @@ jobs:
           if [ "$INPUT_DRY_RUN" = "true" ]; then
             args+=(--dry-run)
           fi
-          python bist_recommendations_email.py "${args[@]}"
+          python send_scores_meta_email.py "${args[@]}"
