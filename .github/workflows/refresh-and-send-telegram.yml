@@ -1,4 +1,4 @@
-name: Refresh Scores
+name: Refresh Scores Deep
 
 on:
   workflow_dispatch:   # Manuel tetikleme
