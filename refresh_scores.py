@@ -4,6 +4,7 @@ import json
 import urllib.request
 import urllib.parse
 import urllib.error
+from datetime import datetime, timedelta
 
 
 def get_required_env(key: str) -> str:
@@ -19,7 +20,6 @@ SUPABASE_KEY = get_required_env("SUPABASE_SERVICE_KEY")
 
 
 def supabase_request(path: str, method: str = "GET", body=None, params=None):
-    """Supabase REST API'ye genel istek."""
     url = f"{SUPABASE_URL}/rest/v1/{path}"
     if params:
         url += "?" + urllib.parse.urlencode(params)
@@ -47,11 +47,7 @@ def supabase_request(path: str, method: str = "GET", body=None, params=None):
         sys.exit(1)
 
 
-from datetime import datetime, timedelta
-
 def fetch_raw_data(days: int = 120):
-    """bist_daily tablosundan son N günü çek."""
-    # En son işlem gününü bul
     latest = supabase_request(
         "bist_daily",
         params={"select": "trade_date", "order": "trade_date.desc", "limit": "1"},
@@ -62,13 +58,11 @@ def fetch_raw_data(days: int = 120):
     max_date = latest[0]["trade_date"]
     print(f"En son işlem günü: {max_date}")
 
-    # max_date'ten N gün öncesini hesapla
     start_date = (
         datetime.strptime(max_date, "%Y-%m-%d") - timedelta(days=days)
     ).strftime("%Y-%m-%d")
     print(f"Başlangıç tarihi: {start_date}")
 
-    # Son N günü çek (sayfalama ile)
     all_rows = []
     offset = 0
     page_size = 1000
@@ -99,21 +93,17 @@ def fetch_raw_data(days: int = 120):
 
 
 def compute_indicators(rows):
-    """Göstergeleri hesapla ve skorları üret."""
-    # Ticker bazında grupla
     by_ticker = {}
     for r in rows:
         by_ticker.setdefault(r["ticker"], []).append(r)
 
     results = []
     for ticker, ticker_rows in by_ticker.items():
-        # Tarihe göre sırala
         ticker_rows.sort(key=lambda x: x["trade_date"])
         n = len(ticker_rows)
         if n < 20:
             continue
 
-        # Diziler
         closes = [float(r["closing_price"]) if r["closing_price"] else None for r in ticker_rows]
         highs = [float(r["highest_price"]) if r["highest_price"] else None for r in ticker_rows]
         lows = [float(r["lowest_price"]) if r["lowest_price"] else None for r in ticker_rows]
@@ -122,40 +112,32 @@ def compute_indicators(rows):
         changes = [float(r["change_to_previous_closing_pct"]) if r["change_to_previous_closing_pct"] else None for r in ticker_rows]
         dates = [r["trade_date"] for r in ticker_rows]
 
-        # SMA hesaplama yardımcısı
         def sma(arr, end_idx, window):
             start = max(0, end_idx - window + 1)
             vals = [v for v in arr[start:end_idx + 1] if v is not None]
             return sum(vals) / len(vals) if vals else None
 
-        # EMA (basit yaklaşım: SMA)
-        # RSI, MACD, ADX için son 60 günü hesapla, sonra son günü al
-        # Basitlik için son 120 günün tamamını hesaplayıp son satırı kullanacağız
-
-        # Her gün için metrikleri hesapla
         daily = []
         for i in range(n):
             if closes[i] is None:
                 continue
-            # SMA'lar
             sma12 = sma(closes, i, 12)
             sma26 = sma(closes, i, 26)
             sma20 = sma(closes, i, 20)
             sma50 = sma(closes, i, 50)
-            # Hacim ortalaması (mevcut gün hariç 20 gün)
+
             if i >= 1:
                 vals_prev = [v for v in values[max(0, i - 20):i] if v is not None]
                 avg_value_20d = sum(vals_prev) / len(vals_prev) if vals_prev else None
             else:
                 avg_value_20d = None
-            # 5 günlük kapanış ortalaması (mevcut gün hariç)
+
             if i >= 1:
                 closes_prev = [c for c in closes[max(0, i - 5):i] if c is not None]
                 avg_close_5d = sum(closes_prev) / len(closes_prev) if closes_prev else None
             else:
                 avg_close_5d = None
 
-            # True Range ve DM (ADX için)
             prev_close = closes[i - 1] if i > 0 and closes[i - 1] is not None else closes[i]
             tr = max(
                 (highs[i] or closes[i]) - (lows[i] or closes[i]),
@@ -163,7 +145,6 @@ def compute_indicators(rows):
                 abs((lows[i] or closes[i]) - prev_close),
             ) if highs[i] is not None and lows[i] is not None else None
 
-            # RSI (14) için kazanç/kayıp
             gains = []
             losses = []
             for j in range(max(1, i - 13), i + 1):
@@ -183,10 +164,8 @@ def compute_indicators(rows):
             else:
                 rsi = 50
 
-            # MACD
             macd_line = (sma12 - sma26) if (sma12 is not None and sma26 is not None) else None
 
-            # Pivot ve destek/direnç
             h = highs[i] or closes[i]
             l = lows[i] or closes[i]
             c = closes[i]
@@ -196,19 +175,13 @@ def compute_indicators(rows):
             destek_1 = 2 * pivot - h
             destek_2 = pivot - (h - l)
 
-            # Gün içi kapanış konumu
             if vwaps[i] and highs[i] is not None and lows[i] is not None and highs[i] > lows[i]:
                 close_position = (c - lows[i]) / (highs[i] - lows[i])
             else:
                 close_position = None
 
-            # VWAP'ye göre kapanış
             close_vs_vwap = ((c - vwaps[i]) / vwaps[i] * 100) if vwaps[i] else None
-
-            # Hacim oranı
             volume_ratio = (values[i] / avg_value_20d) if (values[i] and avg_value_20d) else None
-
-            # 5 günlük momentum
             momentum_5d = ((c - avg_close_5d) / avg_close_5d * 100) if avg_close_5d else None
 
             daily.append({
@@ -228,17 +201,14 @@ def compute_indicators(rows):
         if not daily:
             continue
 
-        # MACD sinyal ve histogram (9 günlük SMA)
         macd_lines = [d["macd_line"] for d in daily]
         for i, d in enumerate(daily):
             window = [m for m in macd_lines[max(0, i - 8):i + 1] if m is not None]
             d["macd_signal"] = sum(window) / len(window) if window else None
             d["macd_hist"] = (d["macd_line"] - d["macd_signal"]) if (d["macd_line"] is not None and d["macd_signal"] is not None) else None
 
-        # ADX (14) yaklaşımı: son 14 günün TR, +DM, -DM ortalamaları
-        # Son gün için hesapla
+        # ADX (14) - son gün için
         last = daily[-1]
-        # ADX için TR/DM dizileri
         trs = []
         plus_dms = []
         minus_dms = []
@@ -260,15 +230,26 @@ def compute_indicators(rows):
         plus_di = (plus_dm14 / atr14 * 100) if atr14 > 0 else 0
         minus_di = (minus_dm14 / atr14 * 100) if atr14 > 0 else 0
         dx = (abs(plus_di - minus_di) / (plus_di + minus_di) * 100) if (plus_di + minus_di) > 0 else 0
-        # ADX yaklaşımı: son 14 günün DX ortalaması
-        # Basitlik için sadece son günün DX'ini kullanıyoruz; daha doğru ADX için tüm günlerin DX'i gerekir
         adx14 = dx
 
-        # Buy score (son gün için)
+        # Haftalık trend onayı: son 5 günlük ortalama kapanış, son 20 günlük ortalamanın üzerinde mi?
+        weekly_trend_ok = None
+        if len(daily) >= 20:
+            last5 = [d["close"] for d in daily[-5:] if d["close"] is not None]
+            last20 = [d["close"] for d in daily[-20:] if d["close"] is not None]
+            if last5 and last20:
+                weekly_trend_ok = (sum(last5) / len(last5)) > (sum(last20) / len(last20))
+
         def clamp(v, lo, hi):
             return max(lo, min(hi, v)) if v is not None else 0
 
-        score = (
+        # Sinyal çakışması: hacim genişlemesi + VWAP üzerinde birlikte
+        volume_expansion = (last["volume_ratio"] or 0) > 1.5
+        above_vwap = (last["close_vs_vwap"] or 0) > 1.0
+        signal_confluence = volume_expansion and above_vwap
+
+        # Temel skor
+        base_score = (
             clamp((last["close_vs_vwap"] or 0) * 2.5, 0, 20)
             + clamp((last["close_position"] or 0) * 15, 0, 15)
             + clamp(((last["volume_ratio"] or 0) - 1) * 40, 0, 20)
@@ -283,8 +264,43 @@ def compute_indicators(rows):
             + (5 if (adx14 and adx14 > 20) else 0)
         )
 
-        # 20 günlük ortalama buy_score (son 20 günün skorlarını hesaplamak gerekir)
-        # Basitlik için: son 20 günün her biri için skor hesapla
+        # Çoklu zaman dilimi onayı: haftalık trend yukarıysa +5, aşağıysa -5
+        if weekly_trend_ok is True:
+            base_score += 5
+        elif weekly_trend_ok is False:
+            base_score -= 5
+
+        # Sinyal çakışması: hacim + VWAP birlikte +5
+        if signal_confluence:
+            base_score += 5
+
+        # Aşırı alım filtresi: RSI > 70 ise puan düşür
+        overbought = last["rsi"] is not None and last["rsi"] > 70
+        if overbought:
+            base_score -= 10
+
+        # Hacim-fiyat sapması: fiyat zirve yaparken hacim düşüyorsa veya RSI zirve yapamıyorsa
+        divergence = None
+        if len(daily) >= 20:
+            recent_high = max((d["high"] or d["close"]) for d in daily[-10:] if d["close"] is not None)
+            prev_high = max((d["high"] or d["close"]) for d in daily[-20:-10] if d["close"] is not None)
+            recent_vol = [d["value"] for d in daily[-5:] if d["value"] is not None]
+            prev_vol = [d["value"] for d in daily[-10:-5] if d["value"] is not None]
+            recent_rsi = [d["rsi"] for d in daily[-5:] if d["rsi"] is not None]
+            prev_rsi = [d["rsi"] for d in daily[-10:-5] if d["rsi"] is not None]
+
+            price_new_high = recent_high >= prev_high
+            vol_lower = (sum(recent_vol) / len(recent_vol)) < (sum(prev_vol) / len(prev_vol)) if recent_vol and prev_vol else False
+            rsi_lower = (sum(recent_rsi) / len(recent_rsi)) < (sum(prev_rsi) / len(prev_rsi)) if recent_rsi and prev_rsi else False
+
+            if price_new_high and vol_lower:
+                divergence = "HACİM SAPMASI"
+            elif price_new_high and rsi_lower:
+                divergence = "RSI SAPMASI"
+
+        score = base_score
+
+        # 20 günlük ortalama buy_score
         recent_scores = []
         for idx in range(max(0, len(daily) - 20), len(daily)):
             d = daily[idx]
@@ -307,8 +323,10 @@ def compute_indicators(rows):
         buy_score_20d_avg = sum(recent_scores) / len(recent_scores) if recent_scores else score
         buy_score_5d_avg = sum(recent_scores[-5:]) / len(recent_scores[-5:]) if recent_scores[-5:] else score
 
-        # Sinyal etiketi
-        if buy_score_20d_avg >= 70:
+        # Sinyal etiketi: aşırı alım ise özel etiket
+        if overbought:
+            signal = "AŞIRI ALIM"
+        elif buy_score_20d_avg >= 70:
             signal = "GÜÇLÜ ALIM SİNYALİ"
         elif buy_score_20d_avg >= 50:
             signal = "ALIM SİNYALİ"
@@ -348,42 +366,41 @@ def compute_indicators(rows):
             "buy_score_20d_avg": round(buy_score_20d_avg, 1),
             "buy_score_5d_avg": round(buy_score_5d_avg, 1),
             "signal_label": signal,
-            "overbought_warning": "AŞIRI ALIM" if (last["rsi"] is not None and last["rsi"] > 70) else None,
+            "overbought_warning": "AŞIRI ALIM" if overbought else None,
             "trend_warning": "YATAY PİYASA" if (adx14 is not None and adx14 < 20) else None,
+            "divergence_warning": divergence,
         })
 
     return results
 
 
 def upsert_scores(rows):
-    """Sonuçları bist_daily_scores tablosuna yaz (upsert) ve yanıtı doğrula."""
     if not rows:
         print("Yazılacak satır yok.")
         return
-
-    batch_size = 500
+    batch_size = 250
     total_written = 0
+    total_batches = (len(rows) + batch_size - 1) // batch_size
 
     for i in range(0, len(rows), batch_size):
         batch = rows[i:i + batch_size]
+        batch_no = i // batch_size + 1
+        print(f"  Batch {batch_no}/{total_batches} yazılıyor ({len(batch)} satır)...")
+
         result = supabase_request(
             "bist_daily_scores",
             method="POST",
             body=batch,
         )
 
-        # Yanıt gövdesini kontrol et
         if result is None:
-            print(f"  [UYARI] Batch {i // batch_size + 1}: yanıt gövdesi boş (return=minimal olabilir)")
+            print(f"  [UYARI] Batch {batch_no}: yanıt gövdesi boş")
         else:
             written = len(result) if isinstance(result, list) else 1
             total_written += written
-            print(f"  Batch {i // batch_size + 1}: {written} satır yazıldı.")
-            # İlk satırı örnek olarak yazdır
-            if isinstance(result, list) and result:
-                print(f"    Örnek: {result[0]}")
+            print(f"  Batch {batch_no}/{total_batches}: {written} satır yazıldı.")
 
-    print(f"Toplam yazılan satır: {total_written}")
+    print(f"Toplam yazılan satır: {total_written} / {len(rows)}")
 
 
 def main():
