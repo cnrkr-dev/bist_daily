@@ -317,39 +317,103 @@ def score_stock(
     low_60d = lows.tail(60).min()
     drawdown_20d_pct = ((close - high_20d) / high_20d) * 100.0 if high_20d > 0 else 0.0
 
-    # Support & Resistance levels (combining Pivot Points, EMAs, Bollinger, and 20d/60d swings)
+    # Support & Resistance levels:
+    # Combines Classic Pivots, EMAs, Bollinger, 20d/60d swings,
+    # 5-bar Fractal Swing High/Low, Volume Profile (POC/HVN), and Fibonacci Retracements.
     pivot = (high_p + low_p + close) / 3.0
     pivot_r1 = 2.0 * pivot - low_p
     pivot_s1 = 2.0 * pivot - high_p
     pivot_r2 = pivot + (high_p - low_p)
     pivot_s2 = pivot - (high_p - low_p)
 
+    # 1) Local 5-bar Fractal Swing Highs & Lows (last 60 days)
+    swing_highs: list[float] = []
+    swing_lows: list[float] = []
+    h_win = highs.tail(60).to_numpy()
+    l_win = lows.tail(60).to_numpy()
+    if len(h_win) >= 5:
+        for idx in range(2, len(h_win) - 2):
+            if h_win[idx] >= max(h_win[idx - 2 : idx + 3]):
+                swing_highs.append(float(h_win[idx]))
+            if l_win[idx] <= min(l_win[idx - 2 : idx + 3]):
+                swing_lows.append(float(l_win[idx]))
+
+    # 2) Volume Profile (POC & top HVN) over last 60 days using VWAP & volume
+    vp_levels: list[float] = []
+    tail60 = g.tail(60)
+    if pd.notna(high_60d) and pd.notna(low_60d) and high_60d > low_60d:
+        n_bins = 20
+        bin_edges = np.linspace(float(low_60d), float(high_60d), n_bins + 1)
+        bin_vols = np.zeros(n_bins, dtype=float)
+        tp_series = tail60["vwap"].fillna(
+            (highs.tail(60) + lows.tail(60) + closes.tail(60)) / 3.0
+        )
+        for p_val, v_val in zip(tp_series.to_numpy(), volumes.tail(60).to_numpy()):
+            if pd.notna(p_val) and pd.notna(v_val) and v_val > 0:
+                b_idx = int(np.clip(np.searchsorted(bin_edges, float(p_val), side="right") - 1, 0, n_bins - 1))
+                bin_vols[b_idx] += float(v_val)
+        top_bins = np.argsort(bin_vols)[::-1][:2]
+        for b_idx in top_bins:
+            if bin_vols[b_idx] > 0:
+                vp_levels.append(float((bin_edges[b_idx] + bin_edges[b_idx + 1]) / 2.0))
+
+    # 3) Fibonacci Retracement levels (60-day range)
+    fib_levels: list[float] = []
+    if pd.notna(high_60d) and pd.notna(low_60d) and high_60d > low_60d:
+        fib_span = float(high_60d - low_60d)
+        for ratio in (0.236, 0.382, 0.500, 0.618, 0.786):
+            fib_levels.append(float(low_60d) + fib_span * ratio)
+
+    raw_supports = [
+        pivot_s1,
+        pivot_s2,
+        ema20,
+        ema50,
+        bb_lower,
+        low_20d,
+        low_60d,
+        *swing_lows,
+        *vp_levels,
+        *fib_levels,
+    ]
     support_candidates = sorted(
         {
             float(v)
-            for v in (pivot_s1, pivot_s2, ema20, ema50, bb_lower, low_20d, low_60d)
-            if pd.notna(v) and 0 < float(v) < close
+            for v in raw_supports
+            if pd.notna(v) and 0 < float(v) < close * 0.995
         },
         reverse=True,
     )
     support_1 = support_candidates[0] if len(support_candidates) >= 1 else max(0.01, pivot_s1)
+    support_2_list = [v for v in support_candidates if v < support_1 * 0.99]
     support_2 = (
-        support_candidates[1]
-        if len(support_candidates) >= 2
+        support_2_list[0]
+        if support_2_list
         else max(0.01, min(pivot_s2, support_1 * 0.97))
     )
 
+    raw_resistances = [
+        pivot_r1,
+        pivot_r2,
+        bb_upper,
+        high_20d,
+        high_60d,
+        *swing_highs,
+        *vp_levels,
+        *fib_levels,
+    ]
     resistance_candidates = sorted(
         {
             float(v)
-            for v in (pivot_r1, pivot_r2, bb_upper, high_20d, high_60d)
-            if pd.notna(v) and float(v) > close
+            for v in raw_resistances
+            if pd.notna(v) and float(v) > close * 1.005
         }
     )
     resistance_1 = resistance_candidates[0] if len(resistance_candidates) >= 1 else pivot_r1
+    resistance_2_list = [v for v in resistance_candidates if v > resistance_1 * 1.01]
     resistance_2 = (
-        resistance_candidates[1]
-        if len(resistance_candidates) >= 2
+        resistance_2_list[0]
+        if resistance_2_list
         else max(pivot_r2, resistance_1 * 1.03)
     )
 
