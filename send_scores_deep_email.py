@@ -261,7 +261,7 @@ def build_html(date, rows, summary, prev_date=None, changes=None, rebounds=None)
               <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:center;">{i}</td>
               <td style="padding:8px;border-bottom:1px solid #e5e7eb;font-weight:bold;">{c['ticker']}</td>
               <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;">{fmt(c['closing'])}</td>
-              <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;">{fmt(c['change'])}</td>
+              <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;">{change_html(c['change'])}</td>
               <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;color:#dc2626;font-weight:bold;">{fmt(c['rsi'], 1)}</td>
               <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;color:#dc2626;">{fmt(c['momentum'])}%</td>
               <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;font-weight:bold;">{c['score']}</td>
