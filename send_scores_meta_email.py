@@ -286,7 +286,7 @@ def send_email(subject: str, html_body: str, text_body: str) -> str | None:
         raise RuntimeError("EMAIL_TO does not contain a recipient email address.")
 
     payload = {
-        "from": env["EMAIL_FROM"],
+        "from": "BIST Bot <onboarding@resend.dev>",
         "to": recipients,
         "subject": subject,
         "html": html_body,
