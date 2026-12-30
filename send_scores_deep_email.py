@@ -146,7 +146,7 @@ def detect_rebound_candidates(rows):
             })
 
     candidates.sort(key=lambda x: x["score"], reverse=True)
-    return candidates[:10]
+    return candidates[:20]
 
 
 def build_html(date, rows, summary, prev_date=None, changes=None, rebounds=None):
@@ -325,9 +325,6 @@ def build_html(date, rows, summary, prev_date=None, changes=None, rebounds=None)
           <tr>{cards}</tr>
         </table>
 
-        <h2 style="font-size: 16px; color: #1f2937; margin: 24px 0 10px;">📊 Puan Dağılımı</h2>
-        {hist_html}
-
         <h2 style="font-size: 16px; color: #1f2937; margin: 24px 0 10px;">🏆 En Yüksek Puanlı 30 Hisse</h2>
         <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
           <thead>
@@ -354,10 +351,6 @@ def build_html(date, rows, summary, prev_date=None, changes=None, rebounds=None)
 
         <h2 style="font-size: 16px; color: #1f2937; margin: 24px 0 10px;">🔍 Teknik Detaylar (30 Hisse)</h2>
         {details_html}
-
-        <div style="margin-top: 24px; padding: 12px; background: #fef3c7; border-left: 4px solid #f59e0b; border-radius: 4px; font-size: 12px; color: #92400e;">
-          ⚠️ Bu rapor otomatik oluşturulmuştur, yatırım tavsiyesi değildir. "Aşırı Düşen Tepki Adayları" bölümü yüksek risk içerir.
-        </div>
 
         <div style="margin-top: 16px; font-size: 11px; color: #9ca3af; text-align: center;">
           Oluşturma zamanı: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}
