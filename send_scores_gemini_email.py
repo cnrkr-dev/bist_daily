@@ -280,7 +280,7 @@ def main() -> int:
         return 0
 
     resend_api_key = os.environ.get("RESEND_API_KEY")
-    email_from = os.environ.get("EMAIL_FROM")
+    email_from = "BIST Bot <onboarding@resend.dev>"
     email_to_raw = os.environ.get("EMAIL_TO")
 
     if not resend_api_key or not email_from or not email_to_raw:
