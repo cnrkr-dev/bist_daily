@@ -1,4 +1,4 @@
-name: Send Scores Copilot
+name: Send Scores Copilot Mail
 
 on:
   workflow_dispatch:
